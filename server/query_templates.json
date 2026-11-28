@@ -9,10 +9,10 @@
     "filter_by_published_date": true
   },
   "cadence": {
-    "category": {"interval_hours": 6, "time_range": "day"},
-    "core": {"interval_hours": 24, "time_range": "day"},
-    "specific": {"interval_hours": 48, "time_range": "week"},
-    "follow": {"interval_hours": 48, "time_range": "week"}
+    "category": {"interval_hours": 3, "time_range": "day"},
+    "core": {"interval_hours": 12, "time_range": "day"},
+    "specific": {"interval_hours": 24, "time_range": "week"},
+    "follow": {"interval_hours": 24, "time_range": "week"}
   },
   "backoff": {
     "_about": "A query whose run stores fewer than low_yield_inserted new articles low_yield_runs times in a row doubles its interval, up to max_interval_hours. A productive run resets it to the base cadence.",

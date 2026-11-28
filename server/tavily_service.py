@@ -135,19 +135,47 @@ def _client_for(key: str) -> TavilyClient:
 def _call_with_rotation(method: str, *args, **kwargs):
     """Calls TavilyClient.<method> with the first key that still has credits."""
     global _active_key_id
+    import tavily
     from tavily import UsageLimitExceededError
+    # Errors that make a key unusable: out of credits, invalid or revoked key.
+    dead_key_errors = tuple(
+        cls for cls in (
+            UsageLimitExceededError,
+            getattr(tavily, "InvalidAPIKeyError", None),
+            getattr(tavily, "ForbiddenError", None),
+        ) if cls is not None
+    )
+    # A bad request fails the same way on every key, so it is not retried.
+    bad_request = getattr(tavily, "BadRequestError", None)
+    tried_this_call: set = set()
+    last_error: Optional[Exception] = None
     while True:
-        key = _next_usable_key()
+        key = next(
+            (k for k in configured_keys()
+             if not is_key_exhausted(key_id(k)) and key_id(k) not in tried_this_call),
+            None,
+        )
         if key is None:
+            if last_error is not None and not isinstance(last_error, dead_key_errors):
+                raise last_error
             raise RuntimeError("All Tavily API keys are out of credits for this month.")
         kid = key_id(key)
+        tried_this_call.add(kid)
         try:
             result = getattr(_client_for(key), method)(*args, **kwargs)
             _active_key_id = kid
             return result
-        except UsageLimitExceededError as e:
+        except dead_key_errors as e:
             _exhausted_keys[kid] = _current_month()
-            logger.warning("[Tavily] Key %s is out of credits (%s); switching to the next key.", kid, e)
+            last_error = e
+            logger.warning("[Tavily] Key %s is unusable (%s); switching to the next key.", kid, e)
+        except Exception as e:
+            if bad_request is not None and isinstance(e, bad_request):
+                raise
+            # Rate limit, timeout or a Tavily server error: try the next key for
+            # this call only; the key stays usable for later calls.
+            last_error = e
+            logger.warning("[Tavily] Key %s failed (%s); trying the next key.", kid, e)
 
 
 class _RotatingTavilyClient:
