@@ -11,6 +11,7 @@ import '../../theme/app_colors.dart';
 import '../../widgets/common.dart';
 import '../../widgets/smooth_scroll.dart';
 import '../../widgets/state_views.dart';
+import '../responsive.dart';
 import '../widgets/article_dialog.dart';
 import '../widgets/interest_form.dart';
 import '../widgets/tavily_terminal.dart';
@@ -31,6 +32,19 @@ class WebOnboardingPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = AppState.instance;
+    if (isMobileLayout(context)) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        body: SafeArea(
+          child: Stack(
+            children: [
+              _body(state),
+              const Positioned.fill(child: TavilyOverlay()),
+            ],
+          ),
+        ),
+      );
+    }
     return Scaffold(
       backgroundColor: AppColors.background,
       // Tavily terminal on the right: Map and Crawl stream here when a site is added.
@@ -51,7 +65,10 @@ class WebOnboardingPage extends StatelessWidget {
           final step = state.onboardingStep ?? OnboardingStep.pick;
           return SingleChildScrollView(
             controller: scroll,
-            padding: const EdgeInsets.fromLTRB(32, 28, 32, 56),
+            padding: pagePadding(
+              context,
+              const EdgeInsets.fromLTRB(32, 28, 32, 56),
+            ),
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 1080),
@@ -59,7 +76,7 @@ class WebOnboardingPage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _Header(state: state, step: step),
-                    const SizedBox(height: 44),
+                    SizedBox(height: isMobileLayout(context) ? 26 : 44),
                     switch (step) {
                       OnboardingStep.pick => _PickStep(state: state),
                       OnboardingStep.taste => _TasteStep(state: state),
@@ -87,6 +104,28 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (isMobileLayout(context)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const WofLogo(fontSize: 24),
+              const Spacer(),
+              const TavilyTerminalButton(compact: true),
+              const SizedBox(width: 14),
+              LinkButton(
+                'Log out',
+                icon: Icons.logout_rounded,
+                onTap: state.logout,
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          _StepIndicator(step: step),
+        ],
+      );
+    }
     return Row(
       children: [
         const WofLogo(fontSize: 26),
@@ -120,10 +159,12 @@ class _StepIndicator extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final steps = OnboardingStep.values;
+    final phone = isPhoneLayout(context);
     return Row(
       children: [
         for (final s in steps) ...[
-          _dot(s, steps.indexOf(s) + 1),
+          // Phone: only the current step shows its name.
+          _dot(s, steps.indexOf(s) + 1, showLabel: !phone || s == step),
           if (s != steps.last)
             Container(
               width: 28,
@@ -138,7 +179,7 @@ class _StepIndicator extends StatelessWidget {
     );
   }
 
-  Widget _dot(OnboardingStep s, int number) {
+  Widget _dot(OnboardingStep s, int number, {required bool showLabel}) {
     final done = s.index < step.index;
     final active = s == step;
     final color = done || active ? AppColors.mint : AppColors.textMuted;
@@ -164,15 +205,17 @@ class _StepIndicator extends StatelessWidget {
                   ),
                 ),
         ),
-        const SizedBox(width: 8),
-        Text(
-          _labels[s]!,
-          style: GoogleFonts.inter(
-            color: active ? AppColors.textPrimary : AppColors.textMuted,
-            fontSize: 13,
-            fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+        if (showLabel) ...[
+          const SizedBox(width: 8),
+          Text(
+            _labels[s]!,
+            style: GoogleFonts.inter(
+              color: active ? AppColors.textPrimary : AppColors.textMuted,
+              fontSize: 13,
+              fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+            ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -200,7 +243,7 @@ class _StepTitle extends StatelessWidget {
           title,
           style: GoogleFonts.playfairDisplay(
             color: AppColors.textPrimary,
-            fontSize: 40,
+            fontSize: isPhoneLayout(context) ? 28 : 40,
             fontWeight: FontWeight.w500,
             height: 1.2,
           ),
@@ -304,7 +347,8 @@ class _TasteStep extends StatefulWidget {
 }
 
 class _TasteStepState extends State<_TasteStep> {
-  static const _threshold = 120.0;
+  /// How far a drag counts as an answer; shorter by touch.
+  double get _threshold => isMobileLayout(context) ? 90 : 120;
 
   final _focus = FocusNode();
   double _dx = 0;
@@ -347,6 +391,7 @@ class _TasteStepState extends State<_TasteStep> {
         child: LoadingView(message: 'Picking a few stories for you…'),
       );
     }
+    final mobile = isMobileLayout(context);
     final total = _state.tasteDeck.length;
     final index = _state.tasteIndex;
 
@@ -362,10 +407,10 @@ class _TasteStepState extends State<_TasteStep> {
             title: 'Would you read these?',
             subtitle: 'Swipe right if you would, left if not.',
           ),
-          const SizedBox(height: 32),
+          SizedBox(height: mobile ? 22 : 32),
           Center(
-            child: SizedBox(
-              width: 560,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
               child: Column(
                 children: [
                   Row(
@@ -423,7 +468,7 @@ class _TasteStepState extends State<_TasteStep> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 24),
+                  SizedBox(height: mobile ? 16 : 24),
                   Row(
                     children: [
                       Expanded(
@@ -435,7 +480,7 @@ class _TasteStepState extends State<_TasteStep> {
                           onTap: () => _answer(like: false),
                         ),
                       ),
-                      const SizedBox(width: 16),
+                      SizedBox(width: mobile ? 10 : 16),
                       Expanded(
                         child: WebButton(
                           label: 'I\'d read this',
@@ -445,14 +490,16 @@ class _TasteStepState extends State<_TasteStep> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 14),
-                  Text(
-                    'Tip: use ← and → on your keyboard.',
-                    style: GoogleFonts.inter(
-                      color: AppColors.textMuted,
-                      fontSize: 12.5,
+                  if (!mobile) ...[
+                    const SizedBox(height: 14),
+                    Text(
+                      'Tip: use ← and → on your keyboard.',
+                      style: GoogleFonts.inter(
+                        color: AppColors.textMuted,
+                        fontSize: 12.5,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
@@ -479,8 +526,9 @@ class _TasteCard extends StatelessWidget {
         ? AppColors.dislike.withValues(alpha: -lean)
         : AppColors.border;
     final reasons = AppState.instance.reasonsFor(article);
+    final phone = isPhoneLayout(context);
     return Container(
-      height: 430,
+      height: phone ? 400 : 430,
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(24),
@@ -498,7 +546,7 @@ class _TasteCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            height: 190,
+            height: phone ? 160 : 190,
             width: double.infinity,
             child: Stack(
               fit: StackFit.expand,
@@ -514,7 +562,9 @@ class _TasteCard extends StatelessWidget {
           ),
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 18, 24, 18),
+              padding: phone
+                  ? const EdgeInsets.all(16)
+                  : const EdgeInsets.fromLTRB(24, 18, 24, 18),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -524,7 +574,7 @@ class _TasteCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.playfairDisplay(
                       color: AppColors.textPrimary,
-                      fontSize: 22,
+                      fontSize: phone ? 20 : 22,
                       fontWeight: FontWeight.w500,
                       height: 1.3,
                     ),
@@ -547,6 +597,8 @@ class _TasteCard extends StatelessWidget {
                       Expanded(
                         child: Text(
                           sourceLine(article),
+                          maxLines: phone ? 1 : null,
+                          overflow: phone ? TextOverflow.ellipsis : null,
                           style: GoogleFonts.inter(
                             color: AppColors.textMuted,
                             fontSize: 12.5,
@@ -694,12 +746,14 @@ class _BriefPanel extends StatelessWidget {
             children: [
               const Icon(Icons.bolt_rounded, size: 20, color: AppColors.mint),
               const SizedBox(width: 8),
-              Text(
-                'Your 60-second brief',
-                style: GoogleFonts.playfairDisplay(
-                  color: AppColors.textPrimary,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w500,
+              Flexible(
+                child: Text(
+                  'Your 60-second brief',
+                  style: GoogleFonts.playfairDisplay(
+                    color: AppColors.textPrimary,
+                    fontSize: isPhoneLayout(context) ? 20 : 22,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
             ],
@@ -790,6 +844,7 @@ class _PickTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final score = matchScore(article);
+    final phone = isPhoneLayout(context);
     return Hoverable(
       onTap: () => showArticleDialog(context, article),
       builder: (context, hovered) => AnimatedContainer(
@@ -839,10 +894,14 @@ class _PickTile extends StatelessWidget {
                           : FontWeight.w600,
                     ),
                   ),
+                  if (score != null && phone) ...[
+                    const SizedBox(height: 8),
+                    MatchBadge(score),
+                  ],
                 ],
               ),
             ),
-            if (score != null) ...[
+            if (score != null && !phone) ...[
               const SizedBox(width: 12),
               MatchBadge(score),
             ],

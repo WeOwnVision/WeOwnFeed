@@ -6,6 +6,7 @@ import '../../models/article_ui.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/common.dart';
+import '../responsive.dart';
 import 'article_dialog.dart';
 
 /// Components shared by the web pages.
@@ -75,6 +76,15 @@ class SectionTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final phone = isPhoneLayout(context);
+    final text = Text(
+      title,
+      style: GoogleFonts.playfairDisplay(
+        color: AppColors.textPrimary,
+        fontSize: phone ? 20 : 24,
+        fontWeight: FontWeight.w500,
+      ),
+    );
     return Row(
       children: [
         Container(
@@ -86,15 +96,7 @@ class SectionTitle extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 12),
-        Text(
-          title,
-          style: GoogleFonts.playfairDisplay(
-            color: AppColors.textPrimary,
-            fontSize: 24,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        const Spacer(),
+        if (phone) Expanded(child: text) else ...[text, const Spacer()],
         ?trailing,
       ],
     );
@@ -418,13 +420,24 @@ class NewsListTile extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      OverlineLabel(news.category, color: AppColors.mint),
-                      const SizedBox(width: 8),
-                      FactCheckBadge(news),
-                    ],
-                  ),
+                  if (isPhoneLayout(context))
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        OverlineLabel(news.category, color: AppColors.mint),
+                        FactCheckBadge(news),
+                      ],
+                    )
+                  else
+                    Row(
+                      children: [
+                        OverlineLabel(news.category, color: AppColors.mint),
+                        const SizedBox(width: 8),
+                        FactCheckBadge(news),
+                      ],
+                    ),
                   const SizedBox(height: 4),
                   Text(
                     news.title,
@@ -546,6 +559,14 @@ class WebButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fg = primary ? onAccent : (color ?? AppColors.textPrimary);
+    final text = Text(
+      label,
+      style: GoogleFonts.inter(
+        color: fg,
+        fontSize: 14,
+        fontWeight: FontWeight.w600,
+      ),
+    );
     return Hoverable(
       onTap: onTap,
       builder: (context, hovered) => AnimatedContainer(
@@ -566,14 +587,13 @@ class WebButton extends StatelessWidget {
               Icon(icon, size: 18, color: fg),
               const SizedBox(width: 8),
             ],
-            Text(
-              label,
-              style: GoogleFonts.inter(
-                color: fg,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
+            // Two buttons side by side on a narrow phone: the label shrinks.
+            if (isMobileLayout(context))
+              Flexible(
+                child: FittedBox(fit: BoxFit.scaleDown, child: text),
+              )
+            else
+              text,
           ],
         ),
       ),

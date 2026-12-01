@@ -6,6 +6,7 @@ import '../../state/app_state.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/common.dart';
 import '../../widgets/smooth_scroll.dart';
+import '../responsive.dart';
 import '../widgets/interest_form.dart';
 import '../widgets/web_ui.dart';
 
@@ -42,28 +43,46 @@ class _WebProfilePageState extends State<WebProfilePage> {
       listenable: state,
       builder: (context, _) => SingleChildScrollView(
         controller: _scroll,
-        padding: const EdgeInsets.fromLTRB(40, 32, 40, 56),
+        padding: pagePadding(
+          context,
+          const EdgeInsets.fromLTRB(40, 32, 40, 56),
+        ),
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1240),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  width: 420,
-                  child: Column(
+            constraints: BoxConstraints(
+              maxWidth: isMobileLayout(context) ? 680 : 1240,
+            ),
+            child: isMobileLayout(context)
+                ? Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _ProfileCard(state: state),
-                      const SizedBox(height: 20),
-                      _LibraryTabs(state: state),
+                      const SizedBox(height: 16),
+                      // One column: the settings are a tab next to the lists.
+                      _LibraryTabs(
+                        state: state,
+                        settings: _Settings(state: state),
+                      ),
+                    ],
+                  )
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: 420,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _ProfileCard(state: state),
+                            const SizedBox(height: 20),
+                            _LibraryTabs(state: state),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 28),
+                      Expanded(child: _Settings(state: state)),
                     ],
                   ),
-                ),
-                const SizedBox(width: 28),
-                Expanded(child: _Settings(state: state)),
-              ],
-            ),
           ),
         ),
       ),
@@ -81,8 +100,11 @@ class _ProfileCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mobile = isMobileLayout(context);
     return PanelCard(
-      padding: const EdgeInsets.fromLTRB(24, 32, 24, 26),
+      padding: mobile
+          ? const EdgeInsets.fromLTRB(16, 20, 16, 18)
+          : const EdgeInsets.fromLTRB(24, 32, 24, 26),
       child: Column(
         children: [
           Stack(
@@ -100,7 +122,10 @@ class _ProfileCard extends StatelessWidget {
                     color: AppColors.surface,
                     shape: BoxShape.circle,
                   ),
-                  child: UserAvatar(size: 96, url: state.user?.avatarUrl),
+                  child: UserAvatar(
+                    size: mobile ? 76 : 96,
+                    url: state.user?.avatarUrl,
+                  ),
                 ),
               ),
               Positioned(
@@ -156,9 +181,12 @@ class _ProfileCard extends StatelessWidget {
 // Saved / Liked
 // ---------------------------------------------------------------------------
 class _LibraryTabs extends StatefulWidget {
-  const _LibraryTabs({required this.state});
+  const _LibraryTabs({required this.state, this.settings});
 
   final AppState state;
+
+  /// Mobile: a third tab with the settings.
+  final Widget? settings;
 
   @override
   State<_LibraryTabs> createState() => _LibraryTabsState();
@@ -166,6 +194,7 @@ class _LibraryTabs extends StatefulWidget {
 
 class _LibraryTabsState extends State<_LibraryTabs> {
   bool _showSaved = true;
+  bool _showSettings = false;
 
   @override
   void initState() {
@@ -193,20 +222,35 @@ class _LibraryTabsState extends State<_LibraryTabs> {
               _tab(
                 label: 'Saved',
                 icon: Icons.bookmark_rounded,
-                selected: _showSaved,
-                onTap: () => setState(() => _showSaved = true),
+                selected: _showSaved && !_showSettings,
+                onTap: () => setState(() {
+                  _showSaved = true;
+                  _showSettings = false;
+                }),
               ),
               _tab(
                 label: 'Liked',
                 icon: Icons.favorite_border_rounded,
-                selected: !_showSaved,
-                onTap: () => setState(() => _showSaved = false),
+                selected: !_showSaved && !_showSettings,
+                onTap: () => setState(() {
+                  _showSaved = false;
+                  _showSettings = false;
+                }),
               ),
+              if (widget.settings != null)
+                _tab(
+                  label: 'Settings',
+                  icon: Icons.settings_outlined,
+                  selected: _showSettings,
+                  onTap: () => setState(() => _showSettings = true),
+                ),
             ],
           ),
         ),
         const SizedBox(height: 14),
-        if (items.isEmpty)
+        if (_showSettings && widget.settings != null)
+          widget.settings!
+        else if (items.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 32),
             child: Text(
@@ -253,13 +297,18 @@ class _LibraryTabsState extends State<_LibraryTabs> {
                 size: 17,
                 color: selected ? onAccent : AppColors.textBody,
               ),
-              const SizedBox(width: 8),
-              Text(
-                label,
-                style: GoogleFonts.inter(
-                  color: selected ? onAccent : AppColors.textBody,
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
+              SizedBox(width: isPhoneLayout(context) ? 6 : 8),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    style: GoogleFonts.inter(
+                      color: selected ? onAccent : AppColors.textBody,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -322,6 +371,7 @@ class _Settings extends StatelessWidget {
                 icon: Icons.dark_mode_outlined,
                 title: 'Theme',
                 subtitle: 'Appearance mode',
+                wideTrailing: true,
                 trailing: _Segmented<ThemeChoice>(
                   value: state.theme,
                   options: const {
@@ -398,6 +448,7 @@ class _Settings extends StatelessWidget {
                 icon: Icons.graphic_eq_rounded,
                 title: 'Audio Brief Speed',
                 subtitle: 'WAI narration playback',
+                wideTrailing: true,
                 trailing: _Segmented<double>(
                   value: state.audioSpeed,
                   options: {1.0: '1x', 1.25: '1.25x', 1.5: '1.5x', 2.0: '2x'},
@@ -570,15 +621,24 @@ class _Settings extends StatelessWidget {
       barrierColor: Colors.black.withValues(alpha: 0.7),
       builder: (context) => Dialog(
         backgroundColor: AppColors.background,
-        insetPadding: const EdgeInsets.all(40),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(24),
-          side: const BorderSide(color: AppColors.border),
+        insetPadding: dialogInset(context),
+        shape: dialogShape(
+          context,
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+            side: const BorderSide(color: AppColors.border),
+          ),
         ),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 920, maxHeight: 880),
+          constraints: dialogConstraints(
+            context,
+            const BoxConstraints(maxWidth: 920, maxHeight: 880),
+          ),
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(32, 28, 32, 28),
+            padding: dialogPadding(
+              context,
+              const EdgeInsets.fromLTRB(32, 28, 32, 28),
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -590,7 +650,7 @@ class _Settings extends StatelessWidget {
                         'Edit interests',
                         style: GoogleFonts.playfairDisplay(
                           color: AppColors.textPrimary,
-                          fontSize: 28,
+                          fontSize: isPhoneLayout(context) ? 24 : 28,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -643,7 +703,7 @@ class _Settings extends StatelessWidget {
                 const SizedBox(height: 24),
                 InterestForm(
                   submitLabel: 'Save',
-                  columns: 3,
+                  columns: isMobileLayout(context) ? null : 3,
                   initialMacros: state.interests,
                   initialMicros: state.interestTags,
                   initialFollows: state.follows,
@@ -682,6 +742,7 @@ class _SettingRow extends StatelessWidget {
     this.below,
     this.onTap,
     this.last = false,
+    this.wideTrailing = false,
   });
 
   final IconData icon;
@@ -692,10 +753,17 @@ class _SettingRow extends StatelessWidget {
   final VoidCallback? onTap;
   final bool last;
 
+  /// Phone: [trailing] does not fit next to the title; it goes below.
+  final bool wideTrailing;
+
   @override
   Widget build(BuildContext context) {
+    final phone = isPhoneLayout(context);
+    final stacked = wideTrailing && phone;
     final content = Padding(
-      padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
+      padding: phone
+          ? const EdgeInsets.all(16)
+          : const EdgeInsets.fromLTRB(22, 18, 22, 18),
       child: Column(
         children: [
           Row(
@@ -733,14 +801,17 @@ class _SettingRow extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
-              trailing,
+              if (!stacked) ...[const SizedBox(width: 12), trailing],
             ],
           ),
+          if (stacked) ...[
+            const SizedBox(height: 12),
+            Align(alignment: Alignment.centerLeft, child: trailing),
+          ],
           if (below != null) ...[
             const SizedBox(height: 14),
             Padding(
-              padding: const EdgeInsets.only(left: 58),
+              padding: EdgeInsets.only(left: phone ? 0 : 58),
               child: Align(alignment: Alignment.centerLeft, child: below),
             ),
           ],

@@ -105,26 +105,35 @@ class DailySummaryCard extends StatelessWidget {
             Positioned(
               left: 12,
               top: 12,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 7,
-                ),
-                decoration: BoxDecoration(
-                  color: const Color(0xD9111110),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Text(
-                  caption ??
-                      [
-                        article.category,
-                        article.source,
-                        article.timeAgo,
-                      ].where((s) => s.isNotEmpty).join(' · '),
-                  style: GoogleFonts.inter(
-                    color: AppColors.textPrimary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
+              // Phone-size card: a long caption must end inside the image.
+              right: large ? null : 12,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                widthFactor: large ? 1 : null,
+                heightFactor: 1,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xD9111110),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Text(
+                    caption ??
+                        [
+                          article.category,
+                          article.source,
+                          article.timeAgo,
+                        ].where((s) => s.isNotEmpty).join(' · '),
+                    maxLines: 1,
+                    overflow: large ? null : TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                      color: AppColors.textPrimary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
               ),

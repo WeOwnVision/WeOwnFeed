@@ -10,6 +10,7 @@ import '../../services/api_service.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/state_views.dart';
+import '../responsive.dart';
 import 'web_ui.dart';
 
 /// Interest picker: categories, subtopic tags of the chosen categories,
@@ -354,6 +355,31 @@ class _InterestFormState extends State<InterestForm> {
     ),
   );
 
+  /// A section's heading on phones: the title, then "Optional" and the count
+  /// below it (the desktop's single row does not fit).
+  Widget _phoneHeading(String title, String count, {bool warn = false}) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: GoogleFonts.playfairDisplay(
+              color: AppColors.textPrimary,
+              fontSize: 20,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              const OverlineLabel('Optional'),
+              const Spacer(),
+              _counter(count, warning: warn ? count : null),
+            ],
+          ),
+        ],
+      );
+
   Widget _topics(List<TaxonomyCategory> taxonomy, {bool showHeading = true}) {
     final chosen = [
       for (final c in taxonomy)
@@ -371,29 +397,36 @@ class _InterestFormState extends State<InterestForm> {
                 : null,
           )
         else ...[
-          Row(
-            children: [
-              Text(
-                'Fine-tune with topics',
-                style: GoogleFonts.playfairDisplay(
-                  color: AppColors.textPrimary,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w500,
+          if (isPhoneLayout(context))
+            _phoneHeading(
+              'Fine-tune with topics',
+              '$count / ${InterestForm.maxTopics} topics',
+              warn: _limitHit,
+            )
+          else
+            Row(
+              children: [
+                Text(
+                  'Fine-tune with topics',
+                  style: GoogleFonts.playfairDisplay(
+                    color: AppColors.textPrimary,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              const OverlineLabel('Optional'),
-              const Spacer(),
-              Text(
-                '$count / ${InterestForm.maxTopics} topics',
-                style: GoogleFonts.inter(
-                  color: _limitHit ? AppColors.dislike : AppColors.textMuted,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
+                const SizedBox(width: 12),
+                const OverlineLabel('Optional'),
+                const Spacer(),
+                Text(
+                  '$count / ${InterestForm.maxTopics} topics',
+                  style: GoogleFonts.inter(
+                    color: _limitHit ? AppColors.dislike : AppColors.textMuted,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
           const SizedBox(height: 6),
           Text(
             _limitHit
@@ -464,6 +497,7 @@ class _InterestFormState extends State<InterestForm> {
     final full = _follows.length >= ApiService.maxFollows;
     final enabled = macros.isNotEmpty && !full;
     final names = {for (final c in taxonomy) c.macro: c.displayName};
+    final phone = isPhoneLayout(context);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -471,29 +505,35 @@ class _InterestFormState extends State<InterestForm> {
         if (!showHeading)
           _counter('${_follows.length} / ${ApiService.maxFollows}')
         else ...[
-          Row(
-            children: [
-              Text(
-                'Follow something specific',
-                style: GoogleFonts.playfairDisplay(
-                  color: AppColors.textPrimary,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w500,
+          if (phone)
+            _phoneHeading(
+              'Follow something specific',
+              '${_follows.length} / ${ApiService.maxFollows}',
+            )
+          else
+            Row(
+              children: [
+                Text(
+                  'Follow something specific',
+                  style: GoogleFonts.playfairDisplay(
+                    color: AppColors.textPrimary,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              const OverlineLabel('Optional'),
-              const Spacer(),
-              Text(
-                '${_follows.length} / ${ApiService.maxFollows}',
-                style: GoogleFonts.inter(
-                  color: AppColors.textMuted,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
+                const SizedBox(width: 12),
+                const OverlineLabel('Optional'),
+                const Spacer(),
+                Text(
+                  '${_follows.length} / ${ApiService.maxFollows}',
+                  style: GoogleFonts.inter(
+                    color: AppColors.textMuted,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
           const SizedBox(height: 6),
           Text(
             'A company, product or person. Stories that mention it come first.',
@@ -506,33 +546,31 @@ class _InterestFormState extends State<InterestForm> {
         const SizedBox(height: 14),
         Opacity(
           opacity: enabled ? 1 : 0.5,
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _followCtrl,
-                  enabled: enabled,
-                  maxLength: 40,
-                  onSubmitted: (_) => _addFollow(taxonomy),
-                  cursorColor: AppColors.accentLight,
-                  style: GoogleFonts.inter(
-                    color: AppColors.textPrimary,
-                    fontSize: 14.5,
-                  ),
-                  decoration: _inputDecoration(
-                    macros.isEmpty
-                        ? 'Pick a category above first'
-                        : full
-                        ? 'You follow ${ApiService.maxFollows} things'
-                        : 'Type a name, e.g. OpenAI',
-                    prefixIcon: const Icon(
-                      Icons.add_rounded,
-                      color: AppColors.iconMuted,
-                    ),
-                  ),
+          child: _fieldRow(
+            stacked: phone,
+            field: TextField(
+              controller: _followCtrl,
+              enabled: enabled,
+              maxLength: 40,
+              onSubmitted: (_) => _addFollow(taxonomy),
+              cursorColor: AppColors.accentLight,
+              style: GoogleFonts.inter(
+                color: AppColors.textPrimary,
+                fontSize: 14.5,
+              ),
+              decoration: _inputDecoration(
+                macros.isEmpty
+                    ? 'Pick a category above first'
+                    : full
+                    ? 'You follow ${ApiService.maxFollows} things'
+                    : 'Type a name, e.g. OpenAI',
+                prefixIcon: const Icon(
+                  Icons.add_rounded,
+                  color: AppColors.iconMuted,
                 ),
               ),
-              const SizedBox(width: 12),
+            ),
+            buttons: [
               // The follow's category; adds context to the query ("Revolut finance").
               PopupMenuButton<String>(
                 enabled: enabled && macros.length > 1,
@@ -589,7 +627,6 @@ class _InterestFormState extends State<InterestForm> {
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
               WebButton(
                 label: 'Add',
                 primary: false,
@@ -626,6 +663,33 @@ class _InterestFormState extends State<InterestForm> {
     );
   }
 
+  /// A text field and its buttons in one row; [stacked] puts the buttons
+  /// under the field (phones).
+  Widget _fieldRow({
+    required bool stacked,
+    required Widget field,
+    required List<Widget> buttons,
+  }) {
+    if (!stacked) {
+      return Row(
+        children: [
+          Expanded(child: field),
+          for (final b in buttons) ...[const SizedBox(width: 12), b],
+        ],
+      );
+    }
+    return Column(
+      children: [
+        field,
+        const SizedBox(height: 10),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: buttons,
+        ),
+      ],
+    );
+  }
+
   Future<void> _addSite() async {
     if (await _state.addSite(_siteCtrl.text)) _siteCtrl.clear();
   }
@@ -643,29 +707,35 @@ class _InterestFormState extends State<InterestForm> {
         if (!showHeading)
           _counter('${sites.length} / ${ApiService.maxSites}')
         else ...[
-          Row(
-            children: [
-              Text(
-                'Follow a site',
-                style: GoogleFonts.playfairDisplay(
-                  color: AppColors.textPrimary,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w500,
+          if (isPhoneLayout(context))
+            _phoneHeading(
+              'Follow a site',
+              '${sites.length} / ${ApiService.maxSites}',
+            )
+          else
+            Row(
+              children: [
+                Text(
+                  'Follow a site',
+                  style: GoogleFonts.playfairDisplay(
+                    color: AppColors.textPrimary,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              const OverlineLabel('Optional'),
-              const Spacer(),
-              Text(
-                '${sites.length} / ${ApiService.maxSites}',
-                style: GoogleFonts.inter(
-                  color: AppColors.textMuted,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
+                const SizedBox(width: 12),
+                const OverlineLabel('Optional'),
+                const Spacer(),
+                Text(
+                  '${sites.length} / ${ApiService.maxSites}',
+                  style: GoogleFonts.inter(
+                    color: AppColors.textMuted,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
           const SizedBox(height: 6),
           Text(
             'Any newsroom or blog, even without RSS.',
@@ -693,6 +763,8 @@ class _InterestFormState extends State<InterestForm> {
                   decoration: _inputDecoration(
                     full
                         ? 'You follow ${ApiService.maxSites} sites'
+                        : isPhoneLayout(context)
+                        ? 'e.g. anthropic.com/news'
                         : 'Paste a site address, e.g. anthropic.com/news',
                     prefixIcon: const Icon(
                       Icons.language_rounded,
@@ -753,31 +825,37 @@ class _InterestFormState extends State<InterestForm> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (showHeading) ...[
-              Row(
-                children: [
-                  Flexible(
-                    child: Text(
-                      'What should your feed help you with?',
-                      style: GoogleFonts.playfairDisplay(
-                        color: AppColors.textPrimary,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w500,
+              if (isPhoneLayout(context))
+                _phoneHeading(
+                  'What should your feed help you with?',
+                  '${_contextCtrl.text.length} / ${ApiService.maxContextChars}',
+                )
+              else
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        'What should your feed help you with?',
+                        style: GoogleFonts.playfairDisplay(
+                          color: AppColors.textPrimary,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  const OverlineLabel('Optional'),
-                  const Spacer(),
-                  Text(
-                    '${_contextCtrl.text.length} / ${ApiService.maxContextChars}',
-                    style: GoogleFonts.inter(
-                      color: AppColors.textMuted,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
+                    const SizedBox(width: 12),
+                    const OverlineLabel('Optional'),
+                    const Spacer(),
+                    Text(
+                      '${_contextCtrl.text.length} / ${ApiService.maxContextChars}',
+                      style: GoogleFonts.inter(
+                        color: AppColors.textMuted,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
-                ],
-              ),
+                  ],
+                ),
               const SizedBox(height: 6),
               Text(
                 'One sentence, in any language. Stories closer to it rank '
@@ -791,7 +869,8 @@ class _InterestFormState extends State<InterestForm> {
             ],
             TextField(
               controller: _contextCtrl,
-              autofocus: !showHeading,
+              // On mobile it would open the keyboard at once.
+              autofocus: !showHeading && !isMobileLayout(context),
               maxLength: ApiService.maxContextChars,
               minLines: 1,
               maxLines: 3,
@@ -867,92 +946,105 @@ class _InterestFormState extends State<InterestForm> {
       ].join(' · ');
     }
 
+    final phone = isPhoneLayout(context);
+    final text = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          summary,
+          style: GoogleFonts.inter(
+            color: macros.isEmpty ? AppColors.textMuted : AppColors.textPrimary,
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        if (macros.isNotEmpty && !widget.stepped) ...[
+          const SizedBox(height: 3),
+          Text(
+            'Your Daily Brief covers ${macros.first}, your first pick.',
+            style: GoogleFonts.inter(
+              color: AppColors.textMuted,
+              fontSize: 12.5,
+            ),
+          ),
+        ],
+        if (error != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            error.userMessage,
+            style: GoogleFonts.inter(color: AppColors.dislike, fontSize: 13),
+          ),
+        ],
+      ],
+    );
+    final secondary = back
+        ? WebButton(
+            label: 'Back',
+            primary: false,
+            onTap: () => _goTo(_stepBy(-1)),
+          )
+        : widget.secondaryAction;
+    final submit = saving
+        ? const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 28, vertical: 10),
+            child: SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.5,
+                color: AppColors.accentLight,
+              ),
+            ),
+          )
+        : Opacity(
+            opacity: macros.isEmpty ? 0.4 : 1,
+            child: IgnorePointer(
+              ignoring: macros.isEmpty,
+              child: WebButton(
+                label: last ? widget.submitLabel : 'Next',
+                icon: Icons.arrow_forward_rounded,
+                onTap: last ? () => _submit(taxonomy) : () => _goTo(_stepBy(1)),
+              ),
+            ),
+          );
+
     return Container(
-      padding: const EdgeInsets.fromLTRB(22, 16, 16, 16),
+      padding: phone
+          ? const EdgeInsets.all(14)
+          : const EdgeInsets.fromLTRB(22, 16, 16, 16),
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: AppColors.border),
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: phone
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  summary,
-                  style: GoogleFonts.inter(
-                    color: macros.isEmpty
-                        ? AppColors.textMuted
-                        : AppColors.textPrimary,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
+                text,
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    if (secondary != null) ...[
+                      Expanded(child: secondary),
+                      const SizedBox(width: 10),
+                    ],
+                    Expanded(child: saving ? Center(child: submit) : submit),
+                  ],
                 ),
-                if (macros.isNotEmpty && !widget.stepped) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    'Your Daily Brief covers ${macros.first}, your first pick.',
-                    style: GoogleFonts.inter(
-                      color: AppColors.textMuted,
-                      fontSize: 12.5,
-                    ),
-                  ),
+              ],
+            )
+          : Row(
+              children: [
+                Expanded(child: text),
+                if (secondary != null) ...[
+                  const SizedBox(width: 12),
+                  secondary,
                 ],
-                if (error != null) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    error.userMessage,
-                    style: GoogleFonts.inter(
-                      color: AppColors.dislike,
-                      fontSize: 13,
-                    ),
-                  ),
-                ],
+                const SizedBox(width: 12),
+                submit,
               ],
             ),
-          ),
-          if (back) ...[
-            const SizedBox(width: 12),
-            WebButton(
-              label: 'Back',
-              primary: false,
-              onTap: () => _goTo(_stepBy(-1)),
-            ),
-          ] else if (widget.secondaryAction != null) ...[
-            const SizedBox(width: 12),
-            widget.secondaryAction!,
-          ],
-          const SizedBox(width: 12),
-          if (saving)
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 28, vertical: 10),
-              child: SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.5,
-                  color: AppColors.accentLight,
-                ),
-              ),
-            )
-          else
-            Opacity(
-              opacity: macros.isEmpty ? 0.4 : 1,
-              child: IgnorePointer(
-                ignoring: macros.isEmpty,
-                child: WebButton(
-                  label: last ? widget.submitLabel : 'Next',
-                  icon: Icons.arrow_forward_rounded,
-                  onTap: last
-                      ? () => _submit(taxonomy)
-                      : () => _goTo(_stepBy(1)),
-                ),
-              ),
-            ),
-        ],
-      ),
     );
   }
 }
@@ -1131,6 +1223,17 @@ class _CategoryGrid extends StatelessWidget {
           for (var i = 0; i < taxonomy.length; i += cols)
             taxonomy.sublist(i, math.min(i + cols, taxonomy.length)),
         ];
+        // Phone: one short row per category, so all of them fit on a screen.
+        if (isPhoneLayout(context)) {
+          return Column(
+            children: [
+              for (final (i, cat) in taxonomy.indexed) ...[
+                if (i > 0) const SizedBox(height: 10),
+                _card(cat, first, i, compact: true),
+              ],
+            ],
+          );
+        }
         return Column(
           children: [
             for (var r = 0; r < rows.length; r++) ...[
@@ -1159,11 +1262,17 @@ class _CategoryGrid extends StatelessWidget {
     );
   }
 
-  Widget _card(TaxonomyCategory cat, String? first, int index) {
+  Widget _card(
+    TaxonomyCategory cat,
+    String? first,
+    int index, {
+    bool compact = false,
+  }) {
     final card = _CategoryCard(
       category: cat,
       selected: selected.contains(cat.macro),
       isFirst: cat.macro == first,
+      compact: compact,
       onTap: () => onToggle(cat.macro),
     );
     if (!animateIn) return card;
@@ -1226,6 +1335,7 @@ class _CategoryCard extends StatelessWidget {
     required this.selected,
     required this.isFirst,
     required this.onTap,
+    this.compact = false,
   });
 
   /// Fits an icon, a 2-line title and a 4-line description.
@@ -1238,9 +1348,56 @@ class _CategoryCard extends StatelessWidget {
   final bool isFirst;
   final VoidCallback onTap;
 
+  /// Icon, text and check mark in one row (phones).
+  final bool compact;
+
   @override
   Widget build(BuildContext context) {
     final color = categoryColor(category.macro);
+    final icon = Container(
+      width: 38,
+      height: 38,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(11),
+      ),
+      child: Icon(categoryIcon(category.macro), size: 20, color: color),
+    );
+    final badge = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: AppColors.mint.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        'Daily Brief',
+        style: GoogleFonts.inter(
+          color: AppColors.mint,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+    final check = AnimatedContainer(
+      duration: const Duration(milliseconds: 160),
+      width: 22,
+      height: 22,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: selected ? color : Colors.transparent,
+        border: Border.all(
+          color: selected ? color : AppColors.barInactive,
+          width: 1.5,
+        ),
+      ),
+      child: selected
+          ? const Icon(
+              Icons.check_rounded,
+              size: 15,
+              color: AppColors.background,
+            )
+          : null,
+    );
     return Semantics(
       button: true,
       selected: selected,
@@ -1249,7 +1406,9 @@ class _CategoryCard extends StatelessWidget {
         onTap: onTap,
         builder: (context, hovered) => AnimatedContainer(
           duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.fromLTRB(18, 16, 16, 18),
+          padding: compact
+              ? const EdgeInsets.all(14)
+              : const EdgeInsets.fromLTRB(18, 16, 16, 18),
           decoration: BoxDecoration(
             color: selected
                 ? color.withValues(alpha: 0.10)
@@ -1264,92 +1423,77 @@ class _CategoryCard extends StatelessWidget {
               width: selected ? 1.5 : 1,
             ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(11),
-                    ),
-                    child: Icon(
-                      categoryIcon(category.macro),
-                      size: 20,
-                      color: color,
-                    ),
-                  ),
-                  const Spacer(),
-                  if (isFirst) ...[
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.mint.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        'Daily Brief',
-                        style: GoogleFonts.inter(
-                          color: AppColors.mint,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                        ),
+          child: compact
+              ? Row(
+                  children: [
+                    icon,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            category.displayName,
+                            style: GoogleFonts.inter(
+                              color: AppColors.textPrimary,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            category.description,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.inter(
+                              color: AppColors.textMuted,
+                              fontSize: 12.5,
+                              height: 1.4,
+                            ),
+                          ),
+                          if (isFirst) ...[const SizedBox(height: 6), badge],
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 12),
+                    check,
                   ],
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 160),
-                    width: 22,
-                    height: 22,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: selected ? color : Colors.transparent,
-                      border: Border.all(
-                        color: selected ? color : AppColors.barInactive,
-                        width: 1.5,
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        icon,
+                        const Spacer(),
+                        if (isFirst) ...[badge, const SizedBox(width: 8)],
+                        check,
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      category.displayName,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(
+                        color: AppColors.textPrimary,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                    child: selected
-                        ? const Icon(
-                            Icons.check_rounded,
-                            size: 15,
-                            color: AppColors.background,
-                          )
-                        : null,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Text(
-                category.displayName,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.inter(
-                  color: AppColors.textPrimary,
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w700,
+                    const SizedBox(height: 5),
+                    Text(
+                      category.description,
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(
+                        color: AppColors.textMuted,
+                        fontSize: 12.5,
+                        height: 1.45,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 5),
-              Text(
-                category.description,
-                maxLines: 4,
-                overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.inter(
-                  color: AppColors.textMuted,
-                  fontSize: 12.5,
-                  height: 1.45,
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );

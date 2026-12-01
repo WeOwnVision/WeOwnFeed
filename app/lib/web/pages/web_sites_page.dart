@@ -7,6 +7,7 @@ import '../../state/app_state.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/smooth_scroll.dart';
 import '../../widgets/state_views.dart';
+import '../responsive.dart';
 import '../widgets/web_ui.dart';
 
 /// Site Watch: the sites the user follows (Tavily Map + Crawl, so a site
@@ -31,8 +32,11 @@ class _WebSitesPageState extends State<WebSitesPage> {
   @override
   void initState() {
     super.initState();
-    _state.loadSites();
-    _state.loadSiteStories();
+    // After the frame: both redraw the shell, which is being built now.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _state.loadSites();
+      _state.loadSiteStories();
+    });
   }
 
   @override
@@ -72,7 +76,10 @@ class _WebSitesPageState extends State<WebSitesPage> {
         ];
         return SingleChildScrollView(
           controller: _scroll,
-          padding: const EdgeInsets.fromLTRB(40, 32, 40, 56),
+          padding: pagePadding(
+            context,
+            const EdgeInsets.fromLTRB(40, 32, 40, 56),
+          ),
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 1100),
@@ -98,7 +105,15 @@ class _WebSitesPageState extends State<WebSitesPage> {
   /// What the feature does, the address field and the limit.
   Widget _addCard(List<FollowedSite> sites) {
     final full = sites.length >= ApiService.maxSites;
+    final phone = isPhoneLayout(context);
+    final follow = WebButton(
+      label: _state.addingSite ? 'Adding…' : 'Follow',
+      icon: Icons.add_rounded,
+      primary: true,
+      onTap: _follow,
+    );
     return PanelCard(
+      padding: EdgeInsets.all(phone ? 16 : 22),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -109,7 +124,7 @@ class _WebSitesPageState extends State<WebSitesPage> {
                   'Follow a site, even one without RSS',
                   style: GoogleFonts.playfairDisplay(
                     color: AppColors.textPrimary,
-                    fontSize: 22,
+                    fontSize: phone ? 19 : 22,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -153,7 +168,9 @@ class _WebSitesPageState extends State<WebSitesPage> {
                       fontSize: 14,
                     ),
                     decoration: InputDecoration(
-                      hintText: 'Paste a site address, e.g. anthropic.com/news',
+                      hintText: phone
+                          ? 'e.g. anthropic.com/news'
+                          : 'Paste a site address, e.g. anthropic.com/news',
                       hintStyle: GoogleFonts.inter(
                         color: AppColors.textMuted,
                         fontSize: 14,
@@ -184,15 +201,13 @@ class _WebSitesPageState extends State<WebSitesPage> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 12),
-                WebButton(
-                  label: _state.addingSite ? 'Adding…' : 'Follow',
-                  icon: Icons.add_rounded,
-                  primary: true,
-                  onTap: _follow,
-                ),
+                if (!phone) ...[const SizedBox(width: 12), follow],
               ],
             ),
+          if (!full && phone) ...[
+            const SizedBox(height: 10),
+            SizedBox(width: double.infinity, child: follow),
+          ],
           if (_state.siteError != null) ...[
             const SizedBox(height: 10),
             Text(
@@ -261,7 +276,12 @@ class _WebSitesPageState extends State<WebSitesPage> {
     return LayoutBuilder(
       builder: (context, c) {
         const gap = 20.0;
-        final width = (c.maxWidth - gap * 2) / 3;
+        final columns = isPhoneLayout(context)
+            ? 1
+            : isMobileLayout(context)
+            ? 2
+            : 3;
+        final width = (c.maxWidth - gap * (columns - 1)) / columns;
         return Wrap(
           spacing: gap,
           runSpacing: gap,
@@ -336,12 +356,16 @@ class _SiteChip extends StatelessWidget {
               ),
               const SizedBox(width: 8),
             ],
-            Text(
-              label,
-              style: GoogleFonts.inter(
-                color: AppColors.textPrimary,
-                fontSize: 13.5,
-                fontWeight: FontWeight.w600,
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.inter(
+                  color: AppColors.textPrimary,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
             const SizedBox(width: 8),

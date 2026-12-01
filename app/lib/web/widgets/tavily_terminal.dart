@@ -154,7 +154,10 @@ const _mono = TextStyle(
 
 /// The terminal panel on the right.
 class TavilyTerminalPanel extends StatelessWidget {
-  const TavilyTerminalPanel({super.key});
+  const TavilyTerminalPanel({super.key, this.fill = false});
+
+  /// Takes the whole width instead of [width] (mobile).
+  final bool fill;
 
   static const double width = 420;
   static const _bg = Color(0xFF0C0C0B);
@@ -167,7 +170,7 @@ class TavilyTerminalPanel extends StatelessWidget {
       builder: (context, _) {
         final lines = t.calls.reversed.toList();
         return Container(
-          width: width,
+          width: fill ? double.infinity : width,
           decoration: const BoxDecoration(
             color: _bg,
             border: Border(left: BorderSide(color: AppColors.border)),
@@ -498,9 +501,40 @@ class TavilyDock extends StatelessWidget {
   }
 }
 
+/// Mobile: the terminal covers the page and slides in from the bottom.
+class TavilyOverlay extends StatelessWidget {
+  const TavilyOverlay({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = TavilyTerminal.instance;
+    return ListenableBuilder(
+      listenable: t,
+      builder: (context, _) => AnimatedSwitcher(
+        duration: const Duration(milliseconds: 260),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        transitionBuilder: (child, animation) => SlideTransition(
+          position: Tween(
+            begin: const Offset(0, 1),
+            end: Offset.zero,
+          ).animate(animation),
+          child: child,
+        ),
+        child: t.open
+            ? const TavilyTerminalPanel(fill: true)
+            : const SizedBox.shrink(),
+      ),
+    );
+  }
+}
+
 /// The "Tavily" button in the top bar: opens / closes the terminal.
 class TavilyTerminalButton extends StatelessWidget {
-  const TavilyTerminalButton({super.key});
+  const TavilyTerminalButton({super.key, this.compact = false});
+
+  /// Only the icon (mobile).
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -513,8 +547,8 @@ class TavilyTerminalButton extends StatelessWidget {
           onTap: t.toggle,
           builder: (context, hovered) => AnimatedContainer(
             duration: const Duration(milliseconds: 160),
-            height: 46,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            height: compact ? 40 : 46,
+            padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 16),
             decoration: BoxDecoration(
               color: t.open
                   ? AppColors.mint.withValues(alpha: 0.14)
@@ -534,15 +568,17 @@ class TavilyTerminalButton extends StatelessWidget {
                   size: 18,
                   color: t.open ? AppColors.mint : AppColors.iconMuted,
                 ),
-                const SizedBox(width: 8),
-                Text(
-                  'Tavily',
-                  style: GoogleFonts.inter(
-                    color: t.open ? AppColors.mint : AppColors.textPrimary,
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
+                if (!compact) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    'Tavily',
+                    style: GoogleFonts.inter(
+                      color: t.open ? AppColors.mint : AppColors.textPrimary,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),

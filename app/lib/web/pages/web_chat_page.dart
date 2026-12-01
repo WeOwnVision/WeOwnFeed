@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -10,6 +12,8 @@ import '../../widgets/common.dart';
 import '../../widgets/simple_markdown.dart';
 import '../../widgets/smooth_scroll.dart';
 import '../../widgets/state_views.dart';
+import '../mobile_shell.dart' show SheetHandle;
+import '../responsive.dart';
 import '../widgets/article_dialog.dart';
 import '../widgets/interest_form.dart' show categoryIcon;
 import '../widgets/web_ui.dart';
@@ -24,6 +28,20 @@ class WebChatPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = AppState.instance;
+    if (isMobileLayout(context)) {
+      // One panel at a time: the chat, or where to start one. The chat list
+      // and the stories WAI read open from the bottom.
+      return ListenableBuilder(
+        listenable: state,
+        builder: (context, _) => Column(
+          children: [
+            if (state.activeThreadId == null && state.threads.isNotEmpty)
+              const _ChatsBar(),
+            Expanded(child: _ChatPanel(state: state)),
+          ],
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(40, 28, 40, 28),
       child: ListenableBuilder(
@@ -59,13 +77,67 @@ class WebChatPage extends StatelessWidget {
   }
 }
 
+/// A panel in a bottom sheet (mobile), as tall as most of the screen.
+void _showPanel(BuildContext context, WidgetBuilder builder) {
+  showMobileSheet(
+    context,
+    (context) => FractionallySizedBox(
+      heightFactor: 0.8,
+      child: Column(
+        children: [
+          const SheetHandle(),
+          Expanded(
+            child: ListenableBuilder(
+              listenable: AppState.instance,
+              builder: (context, _) =>
+                  SizedBox(width: double.infinity, child: builder(context)),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Opens the chat list (mobile).
+class _ChatsBar extends StatelessWidget {
+  const _ChatsBar();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppState.instance;
+    final count = state.threads.length;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: SizedBox(
+        width: double.infinity,
+        child: WebButton(
+          label: count == 1 ? 'Your chat' : 'Your $count chats',
+          icon: Icons.forum_outlined,
+          primary: false,
+          onTap: () => _showPanel(
+            context,
+            (context) => _ThreadList(
+              state: state,
+              onPicked: () => Navigator.of(context).pop(),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Sohbet listesi
 // ---------------------------------------------------------------------------
 class _ThreadList extends StatelessWidget {
-  const _ThreadList({required this.state});
+  const _ThreadList({required this.state, this.onPicked});
 
   final AppState state;
+
+  /// Called after a chat is opened or started (closes the mobile sheet).
+  final VoidCallback? onPicked;
 
   @override
   Widget build(BuildContext context) {
@@ -91,7 +163,10 @@ class _ThreadList extends StatelessWidget {
                 Tooltip(
                   message: 'New chat',
                   child: Hoverable(
-                    onTap: state.startNewChat,
+                    onTap: () {
+                      state.startNewChat();
+                      onPicked?.call();
+                    },
                     builder: (context, hovered) => Container(
                       width: 32,
                       height: 32,
@@ -145,7 +220,10 @@ class _ThreadList extends StatelessWidget {
                         image: thread.article?.image,
                         icon: _modeIcon(thread),
                         selected: id == state.activeThreadId,
-                        onTap: () => state.openThread(id),
+                        onTap: () {
+                          state.openThread(id);
+                          onPicked?.call();
+                        },
                       );
                     },
                   ),
@@ -373,13 +451,19 @@ class _ChatPanelState extends State<_ChatPanel> {
       WaiMode.area => 'Ask about ${thread.title}…',
     };
     _scrollToEndIfNeeded();
+    final mobile = isMobileLayout(context);
+    final pills = [
+      for (final s in suggestions)
+        PillButton(
+          label: s,
+          selected: false,
+          dense: true,
+          onTap: () => _send(s),
+        ),
+    ];
 
     return Container(
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: AppColors.border),
-      ),
+      decoration: _panelDecoration(context),
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
@@ -388,7 +472,9 @@ class _ChatPanelState extends State<_ChatPanel> {
           Expanded(
             child: ListView(
               controller: _scroll,
-              padding: const EdgeInsets.fromLTRB(28, 24, 28, 16),
+              padding: mobile
+                  ? const EdgeInsets.fromLTRB(16, 16, 16, 12)
+                  : const EdgeInsets.fromLTRB(28, 24, 28, 16),
               children: [
                 for (final m in messages)
                   Padding(
@@ -398,29 +484,27 @@ class _ChatPanelState extends State<_ChatPanel> {
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 4, 24, 0),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final s in suggestions)
-                    PillButton(
-                      label: s,
-                      selected: false,
-                      dense: true,
-                      onTap: () => _send(s),
-                    ),
-                ],
+          if (mobile)
+            ChipStrip(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              children: pills,
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 4, 24, 0),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Wrap(spacing: 8, runSpacing: 8, children: pills),
               ),
             ),
-          ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+            padding: mobile
+                ? const EdgeInsets.fromLTRB(12, 10, 12, 12)
+                : const EdgeInsets.fromLTRB(20, 12, 20, 20),
             child: Container(
-              padding: const EdgeInsets.fromLTRB(8, 6, 6, 6),
+              padding: mobile
+                  ? const EdgeInsets.fromLTRB(16, 4, 6, 4)
+                  : const EdgeInsets.fromLTRB(8, 6, 6, 6),
               decoration: BoxDecoration(
                 color: AppColors.surfaceAlt,
                 borderRadius: BorderRadius.circular(22),
@@ -428,19 +512,21 @@ class _ChatPanelState extends State<_ChatPanel> {
               ),
               child: Row(
                 children: [
-                  IconButton(
-                    tooltip: 'Ask by voice',
-                    onPressed: () {},
-                    icon: const Icon(
-                      Icons.mic_none_rounded,
-                      color: AppColors.textMuted,
+                  if (!mobile)
+                    IconButton(
+                      tooltip: 'Ask by voice',
+                      onPressed: () {},
+                      icon: const Icon(
+                        Icons.mic_none_rounded,
+                        color: AppColors.textMuted,
+                      ),
                     ),
-                  ),
                   Expanded(
                     child: TextField(
                       controller: _input,
                       focusNode: _inputFocus,
-                      autofocus: true,
+                      // On mobile it would open the keyboard at once.
+                      autofocus: !mobile,
                       onSubmitted: (_) => _send(),
                       cursorColor: AppColors.accentLight,
                       style: GoogleFonts.inter(
@@ -489,6 +575,15 @@ class _ChatPanelState extends State<_ChatPanel> {
   }
 }
 
+/// The chat panel's card; edge to edge on mobile.
+BoxDecoration _panelDecoration(BuildContext context) => isMobileLayout(context)
+    ? const BoxDecoration(color: AppColors.background)
+    : BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: AppColors.border),
+      );
+
 class _ChatHeader extends StatelessWidget {
   const _ChatHeader({required this.thread});
 
@@ -496,38 +591,52 @@ class _ChatHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mobile = isMobileLayout(context);
+    final news = thread.article;
     return Container(
-      padding: const EdgeInsets.fromLTRB(24, 18, 24, 18),
+      padding: mobile
+          ? const EdgeInsets.fromLTRB(4, 8, 8, 8)
+          : const EdgeInsets.fromLTRB(24, 18, 24, 18),
       child: Row(
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-            decoration: BoxDecoration(
-              color: AppColors.surfaceAlt,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'WAI',
-                  style: GoogleFonts.playfairDisplay(
-                    color: AppColors.textPrimary,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w600,
+          if (mobile)
+            IconButton(
+              tooltip: 'All chats',
+              onPressed: AppState.instance.startNewChat,
+              icon: const Icon(
+                Icons.arrow_back_rounded,
+                color: AppColors.iconMuted,
+              ),
+            )
+          else
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceAlt,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'WAI',
+                    style: GoogleFonts.playfairDisplay(
+                      color: AppColors.textPrimary,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                const Icon(
-                  Icons.auto_awesome_rounded,
-                  size: 16,
-                  color: AppColors.accentLight,
-                ),
-              ],
+                  const SizedBox(width: 6),
+                  const Icon(
+                    Icons.auto_awesome_rounded,
+                    size: 16,
+                    color: AppColors.accentLight,
+                  ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(width: 14),
+          SizedBox(width: mobile ? 4 : 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -554,13 +663,17 @@ class _ChatHeader extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 6),
-                    Text(
-                      thread.subtitle.isNotEmpty
-                          ? thread.subtitle
-                          : 'News assistant · online',
-                      style: GoogleFonts.inter(
-                        color: AppColors.textMuted,
-                        fontSize: 12,
+                    Flexible(
+                      child: Text(
+                        thread.subtitle.isNotEmpty
+                            ? thread.subtitle
+                            : 'News assistant · online',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(
+                          color: AppColors.textMuted,
+                          fontSize: 12,
+                        ),
                       ),
                     ),
                   ],
@@ -568,6 +681,23 @@ class _ChatHeader extends StatelessWidget {
               ],
             ),
           ),
+          // The desktop's right panel.
+          if (mobile)
+            IconButton(
+              tooltip: news != null ? 'Chat context' : 'What WAI read',
+              onPressed: () => _showPanel(
+                context,
+                (context) => news != null
+                    ? _ContextPanel(news: news)
+                    : _SourcesPanel(thread: thread),
+              ),
+              icon: Icon(
+                news != null
+                    ? Icons.article_outlined
+                    : Icons.format_list_numbered_rounded,
+                color: AppColors.iconMuted,
+              ),
+            ),
         ],
       ),
     );
@@ -773,15 +903,18 @@ class _AssistantBubble extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const IconOrb(
-          size: 34,
-          child: Icon(
-            Icons.auto_awesome_rounded,
-            size: 16,
-            color: AppColors.accentLight,
+        // Phone: the text needs the width.
+        if (!isPhoneLayout(context)) ...[
+          const IconOrb(
+            size: 34,
+            child: Icon(
+              Icons.auto_awesome_rounded,
+              size: 16,
+              color: AppColors.accentLight,
+            ),
           ),
-        ),
-        const SizedBox(width: 12),
+          const SizedBox(width: 12),
+        ],
         Flexible(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 640),
@@ -789,10 +922,12 @@ class _AssistantBubble extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 16,
-                  ),
+                  padding: isPhoneLayout(context)
+                      ? const EdgeInsets.all(14)
+                      : const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 16,
+                        ),
                   decoration: BoxDecoration(
                     color: error
                         ? AppColors.dislike.withValues(alpha: 0.10)
@@ -902,7 +1037,9 @@ class _StartPanelState extends State<_StartPanel> {
       list = const LoadingView(message: 'Loading stories…');
     } else {
       list = ListView.separated(
-        padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+        padding: isMobileLayout(context)
+            ? const EdgeInsets.fromLTRB(16, 0, 16, 24)
+            : const EdgeInsets.fromLTRB(24, 0, 24, 24),
         itemCount: state.feed.length,
         separatorBuilder: (_, _) => const SizedBox(height: 10),
         itemBuilder: (context, i) {
@@ -964,17 +1101,15 @@ class _StartPanelState extends State<_StartPanel> {
     }
 
     return Container(
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: AppColors.border),
-      ),
+      decoration: _panelDecoration(context),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 24, 24, 18),
+            padding: isMobileLayout(context)
+                ? const EdgeInsets.all(16)
+                : const EdgeInsets.fromLTRB(24, 24, 24, 18),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1312,11 +1447,13 @@ class _AreaPickerState extends State<_AreaPicker> {
   Widget build(BuildContext context) {
     final state = widget.state;
     final taxonomy = state.taxonomy;
-    final Widget body;
+    Widget body;
     if (taxonomy == null) {
       body = state.taxonomyError != null
           ? ErrorView(error: state.taxonomyError!, onRetry: state.loadTaxonomy)
           : const LoadingView(message: 'Loading areas…');
+      // A phone on its side has less room than the message needs.
+      if (isMobileLayout(context)) body = SingleChildScrollView(child: body);
     } else {
       final mine = state.interests.toSet();
       final myTags = state.interestTags.toSet();
@@ -1340,7 +1477,9 @@ class _AreaPickerState extends State<_AreaPicker> {
       ];
 
       body = ListView(
-        padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+        padding: isMobileLayout(context)
+            ? const EdgeInsets.fromLTRB(16, 0, 16, 24)
+            : const EdgeInsets.fromLTRB(24, 0, 24, 24),
         children: [
           if (myCategories.isNotEmpty) ...[
             const OverlineLabel('Your areas'),
@@ -1404,17 +1543,15 @@ class _AreaPickerState extends State<_AreaPicker> {
     }
 
     return Container(
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: AppColors.border),
-      ),
+      decoration: _panelDecoration(context),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 24, 24, 18),
+            padding: isMobileLayout(context)
+                ? const EdgeInsets.all(16)
+                : const EdgeInsets.fromLTRB(24, 24, 24, 18),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1484,6 +1621,11 @@ class _AreaTile extends StatelessWidget {
       _AreaSize.medium => (186.0, 58.0, 18.0, 14.0, 16.0),
       _AreaSize.small => (null, 34.0, 14.0, 12.5, 17.0),
     };
+    // Phone: two tiles side by side.
+    final gap = size == _AreaSize.large ? 14.0 : 10.0;
+    final tileWidth = isPhoneLayout(context) && width != null
+        ? (MediaQuery.sizeOf(context).width - 32 - gap) / 2
+        : width;
     return Semantics(
       button: true,
       label: label,
@@ -1491,8 +1633,11 @@ class _AreaTile extends StatelessWidget {
         onTap: onTap,
         builder: (context, hovered) => AnimatedContainer(
           duration: const Duration(milliseconds: 150),
-          width: width,
-          height: height,
+          width: tileWidth,
+          // Mobile: large text needs a taller tile.
+          height: isMobileLayout(context)
+              ? math.max(height, MediaQuery.textScalerOf(context).scale(height))
+              : height,
           padding: EdgeInsets.symmetric(
             horizontal: size == _AreaSize.small ? 12 : 16,
             vertical: size == _AreaSize.large ? 16 : 0,
@@ -1518,7 +1663,7 @@ class _AreaTile extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.inter(
                         color: AppColors.textPrimary,
-                        fontSize: fontSize,
+                        fontSize: isPhoneLayout(context) ? 15 : fontSize,
                         fontWeight: FontWeight.w700,
                       ),
                     ),

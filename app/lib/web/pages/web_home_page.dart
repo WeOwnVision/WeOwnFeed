@@ -8,6 +8,7 @@ import '../../widgets/home_cards.dart';
 import '../../widgets/simple_markdown.dart';
 import '../../widgets/smooth_scroll.dart';
 import '../../widgets/state_views.dart';
+import '../responsive.dart';
 import '../widgets/article_dialog.dart';
 import '../widgets/web_ui.dart';
 
@@ -75,20 +76,27 @@ class _WebHomePageState extends State<WebHomePage> {
     final briefStories = personalBrief ? _state.briefArticles.length : 1;
     return SingleChildScrollView(
       controller: _scroll,
-      padding: const EdgeInsets.fromLTRB(40, 32, 40, 56),
+      padding: pagePadding(context, const EdgeInsets.fromLTRB(40, 32, 40, 56)),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 1320),
           child: LayoutBuilder(
             builder: (context, c) {
               final wide = c.maxWidth >= 1040;
-              final columns = wide ? 4 : 3;
+              final mobile = isMobileLayout(context);
+              final phone = isPhoneLayout(context);
+              final columns = wide
+                  ? 4
+                  : mobile
+                  ? (phone ? 1 : 2)
+                  : 3;
+              final gap = mobile ? 28.0 : 44.0;
               final daily = personalBrief
                   ? _latestCard(context, top, wide)
                   : DailySummaryCard(
                       article: top,
-                      large: true,
-                      horizontal: !wide,
+                      large: !phone,
+                      horizontal: !wide && !phone,
                       onTap: () => showArticleDialog(context, top),
                     );
               final brief = personalBrief
@@ -98,8 +106,9 @@ class _WebHomePageState extends State<WebHomePage> {
                       error: _state.briefError,
                       onRetry: _state.loadBrief,
                       onOpen: (a) => showArticleDialog(context, a),
-                      large: true,
-                      height: wide ? 560 : 380,
+                      large: !phone,
+                      // A list scrolling inside the page is awkward by touch.
+                      height: mobile ? null : (wide ? 560 : 380),
                     )
                   : WrittenSummaryCard(
                       sources: _state.briefArticles,
@@ -108,7 +117,7 @@ class _WebHomePageState extends State<WebHomePage> {
                       error: _state.briefError,
                       onRetry: _state.loadBrief,
                       onReadMore: () => _showBrief(context),
-                      large: true,
+                      large: !phone,
                       previewHeight: wide ? 470 : 300,
                     );
               final personal = _state.feedIsPersonal && !_state.feedIsFallback;
@@ -126,10 +135,10 @@ class _WebHomePageState extends State<WebHomePage> {
                     )
                   else ...[
                     daily,
-                    const SizedBox(height: 24),
+                    SizedBox(height: mobile ? 16 : 24),
                     brief,
                   ],
-                  const SizedBox(height: 44),
+                  SizedBox(height: gap),
                   SectionTitle(
                     personal ? 'Picked for you' : 'Trending',
                     trailing: personal
@@ -144,10 +153,13 @@ class _WebHomePageState extends State<WebHomePage> {
                   ),
                   const SizedBox(height: 20),
                   _NewsGrid(
-                    news: feed.skip(briefStories).take(columns * 2).toList(),
+                    news: feed
+                        .skip(briefStories)
+                        .take(mobile ? 8 : columns * 2)
+                        .toList(),
                     columns: columns,
                   ),
-                  const SizedBox(height: 44),
+                  SizedBox(height: gap),
                   const _SavedPanel(),
                 ],
               );
@@ -167,24 +179,25 @@ class _WebHomePageState extends State<WebHomePage> {
     final ready = headline != null && paragraph != null;
     final stories = _state.briefArticles;
     final lead = stories.firstOrNull ?? top;
+    final phone = isPhoneLayout(context);
     if (!ready && !_state.briefLoading) {
       return DailySummaryCard(
         article: top,
-        large: true,
-        horizontal: !wide,
+        large: !phone,
+        horizontal: !wide && !phone,
         onTap: () => showArticleDialog(context, top),
       );
     }
     return DailySummaryCard(
       article: lead,
-      large: true,
-      horizontal: !wide,
+      large: !phone,
+      horizontal: !wide && !phone,
       label: 'LATEST DEVELOPMENTS',
       title: ready ? headline : 'Catching you up…',
       summary: ready
           ? paragraph
           : 'WAI is reading the stories ranked highest for you.',
-      summaryMaxLines: 7,
+      summaryMaxLines: phone ? 10 : 7,
       caption: stories.isEmpty
           ? null
           : 'From ${stories.length} stories picked for you',
@@ -201,15 +214,24 @@ class _WebHomePageState extends State<WebHomePage> {
       barrierColor: Colors.black.withValues(alpha: 0.7),
       builder: (context) => Dialog(
         backgroundColor: AppColors.surface,
-        insetPadding: const EdgeInsets.all(40),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(26),
-          side: const BorderSide(color: AppColors.border),
+        insetPadding: dialogInset(context),
+        shape: dialogShape(
+          context,
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(26),
+            side: const BorderSide(color: AppColors.border),
+          ),
         ),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 820, maxHeight: 860),
+          constraints: dialogConstraints(
+            context,
+            const BoxConstraints(maxWidth: 820, maxHeight: 860),
+          ),
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(36, 30, 36, 36),
+            padding: dialogPadding(
+              context,
+              const EdgeInsets.fromLTRB(36, 30, 36, 36),
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -222,7 +244,7 @@ class _WebHomePageState extends State<WebHomePage> {
                             : 'Cross-Source Brief',
                         style: GoogleFonts.playfairDisplay(
                           color: AppColors.textPrimary,
-                          fontSize: 30,
+                          fontSize: isPhoneLayout(context) ? 24 : 30,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -326,7 +348,9 @@ class _SavedPanelState extends State<_SavedPanel> {
       listenable: _state,
       builder: (context, _) {
         final saved = _state.savedArticles.take(3).toList();
+        final phone = isPhoneLayout(context);
         return PanelCard(
+          padding: EdgeInsets.all(phone ? 16 : 22),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -338,17 +362,18 @@ class _SavedPanelState extends State<_SavedPanel> {
                     color: AppColors.accentLight,
                   ),
                   const SizedBox(width: 8),
-                  Text(
-                    'Your saved stories',
-                    style: GoogleFonts.playfairDisplay(
-                      color: AppColors.textPrimary,
-                      fontSize: 21,
-                      fontWeight: FontWeight.w500,
+                  Expanded(
+                    child: Text(
+                      'Your saved stories',
+                      style: GoogleFonts.playfairDisplay(
+                        color: AppColors.textPrimary,
+                        fontSize: phone ? 18 : 21,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ),
-                  const Spacer(),
                   LinkButton(
-                    'View in profile',
+                    phone ? 'View all' : 'View in profile',
                     onTap: () => _state.goTo(AppState.navProfile),
                   ),
                 ],
@@ -358,7 +383,8 @@ class _SavedPanelState extends State<_SavedPanel> {
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 24),
                   child: Text(
-                    'No saved stories yet. Click the bookmark icon on any '
+                    'No saved stories yet. '
+                    '${isMobileLayout(context) ? 'Tap' : 'Click'} the bookmark icon on any '
                     'story to add it here.',
                     style: GoogleFonts.inter(
                       color: AppColors.textMuted,

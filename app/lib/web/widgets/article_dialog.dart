@@ -14,6 +14,7 @@ import '../../widgets/common.dart';
 import '../../widgets/simple_markdown.dart';
 import '../../widgets/smooth_scroll.dart';
 import '../../widgets/state_views.dart';
+import '../responsive.dart';
 import 'origins_panel.dart';
 import 'tavily_terminal.dart';
 import 'web_ui.dart';
@@ -172,20 +173,36 @@ class _ArticleDialogState extends State<_ArticleDialog> {
   @override
   Widget build(BuildContext context) {
     final a = widget.article;
+    final phone = isPhoneLayout(context);
     return Dialog(
       backgroundColor: AppColors.surface,
-      insetPadding: const EdgeInsets.all(40),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(26),
-        side: const BorderSide(color: AppColors.border),
+      insetPadding: dialogInset(context),
+      shape: dialogShape(
+        context,
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(26),
+          side: const BorderSide(color: AppColors.border),
+        ),
       ),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 820, maxHeight: 880),
+        constraints: dialogConstraints(
+          context,
+          const BoxConstraints(maxWidth: 820, maxHeight: 880),
+        ),
         // The dialog has no Scaffold of its own; add one for the SnackBar.
         child: ScaffoldMessenger(
           child: Scaffold(
             backgroundColor: Colors.transparent,
+            // Mobile: the close button stays in reach while reading.
+            floatingActionButtonLocation:
+                FloatingActionButtonLocation.miniEndTop,
+            floatingActionButton: isMobileLayout(context)
+                ? Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: _closeButton(size: 42),
+                  )
+                : null,
             body: SingleChildScrollView(
               controller: _scroll,
               child: Column(
@@ -193,7 +210,9 @@ class _ArticleDialogState extends State<_ArticleDialog> {
                 children: [
                   _header(a),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(36, 26, 36, 32),
+                    padding: phone
+                        ? const EdgeInsets.fromLTRB(18, 18, 18, 28)
+                        : const EdgeInsets.fromLTRB(36, 26, 36, 32),
                     child: FutureBuilder<Article>(
                       future: _detail,
                       builder: (context, snap) {
@@ -207,7 +226,7 @@ class _ArticleDialogState extends State<_ArticleDialog> {
                               a.title,
                               style: GoogleFonts.playfairDisplay(
                                 color: AppColors.textPrimary,
-                                fontSize: 32,
+                                fontSize: phone ? 25 : 32,
                                 fontWeight: FontWeight.w500,
                                 height: 1.3,
                               ),
@@ -275,19 +294,22 @@ class _ArticleDialogState extends State<_ArticleDialog> {
   Widget _header(Article a) {
     return Stack(
       children: [
-        AspectRatio(aspectRatio: 2.6, child: NewsImage(a.image)),
-        Positioned(left: 20, top: 20, child: CategoryBadge(a.category)),
-        Positioned(
-          right: 16,
-          top: 16,
-          child: CircleIconButton(
-            icon: Icons.close_rounded,
-            onTap: () => Navigator.of(context).pop(),
-          ),
+        AspectRatio(
+          aspectRatio: isPhoneLayout(context) ? 1.7 : 2.6,
+          child: NewsImage(a.image),
         ),
+        Positioned(left: 20, top: 20, child: CategoryBadge(a.category)),
+        if (!isMobileLayout(context))
+          Positioned(right: 16, top: 16, child: _closeButton()),
       ],
     );
   }
+
+  Widget _closeButton({double size = 38}) => CircleIconButton(
+    icon: Icons.close_rounded,
+    size: size,
+    onTap: () => Navigator.of(context).pop(),
+  );
 
   Widget _meta(Article a) {
     final parts = [
@@ -296,20 +318,26 @@ class _ArticleDialogState extends State<_ArticleDialog> {
       if (a.timeAgo.isNotEmpty) a.timeAgo,
       if (a.readMinutes != null) '${a.readMinutes} min read',
     ];
+    final text = Text(
+      parts.join(' · '),
+      style: GoogleFonts.inter(
+        color: AppColors.textMuted,
+        fontSize: 13,
+        fontWeight: FontWeight.w500,
+      ),
+    );
+    if (isPhoneLayout(context)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 6,
+        children: [FactCheckBadge(a), text],
+      );
+    }
     return Row(
       children: [
         FactCheckBadge(a),
         const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            parts.join(' · '),
-            style: GoogleFonts.inter(
-              color: AppColors.textMuted,
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ),
+        Expanded(child: text),
       ],
     );
   }
@@ -408,7 +436,7 @@ class _ArticleDialogState extends State<_ArticleDialog> {
           text,
           style: GoogleFonts.sourceSerif4(
             color: AppColors.textBody,
-            fontSize: 18,
+            fontSize: isPhoneLayout(context) ? 17 : 18,
             height: 1.7,
           ),
           onSelectionChanged: (sel, _) {
@@ -588,6 +616,7 @@ class _ArticleDialogState extends State<_ArticleDialog> {
 
     final fc = _factCheck;
     if (fc == null) return const SizedBox.shrink();
+    final phone = isPhoneLayout(context);
 
     final isVerified =
         fc.factCheckVerdict.toLowerCase().contains('verified') &&
@@ -600,7 +629,7 @@ class _ArticleDialogState extends State<_ArticleDialog> {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(22),
+      padding: EdgeInsets.all(phone ? 16 : 22),
       decoration: BoxDecoration(
         color: AppColors.surfaceAlt,
         borderRadius: BorderRadius.circular(18),
@@ -612,35 +641,29 @@ class _ArticleDialogState extends State<_ArticleDialog> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: verdictColor.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: verdictColor.withValues(alpha: 0.5),
+          _spreadRow([
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: verdictColor.withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: verdictColor.withValues(alpha: 0.5)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    isVerified
+                        ? Icons.check_circle_rounded
+                        : (isPartially
+                              ? Icons.warning_rounded
+                              : Icons.help_outline_rounded),
+                    size: 16,
+                    color: verdictColor,
                   ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      isVerified
-                          ? Icons.check_circle_rounded
-                          : (isPartially
-                                ? Icons.warning_rounded
-                                : Icons.help_outline_rounded),
-                      size: 16,
-                      color: verdictColor,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
                       fc.factCheckVerdict,
                       style: GoogleFonts.inter(
                         color: verdictColor,
@@ -648,31 +671,30 @@ class _ArticleDialogState extends State<_ArticleDialog> {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                  ],
+                  ),
+                ],
+              ),
+            ),
+            if (fc.isCached)
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.border,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  '0 Credits · Cached Receipt',
+                  style: GoogleFonts.inter(
+                    color: AppColors.mint,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
-              const Spacer(),
-              if (fc.isCached)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.border,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    '0 Credits · Cached Receipt',
-                    style: GoogleFonts.inter(
-                      color: AppColors.mint,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-            ],
-          ),
+          ]),
           if (fc.modelUsed.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(
@@ -959,8 +981,9 @@ class _ArticleDialogState extends State<_ArticleDialog> {
                       fontSize: 13,
                     ),
                     decoration: InputDecoration(
-                      hintText:
-                          'Ask a question grounded in this verified report...',
+                      hintText: phone
+                          ? 'Ask a question…'
+                          : 'Ask a question grounded in this verified report...',
                       hintStyle: GoogleFonts.inter(
                         color: AppColors.textMuted,
                         fontSize: 13,
@@ -1007,6 +1030,23 @@ class _ArticleDialogState extends State<_ArticleDialog> {
     );
   }
 
+  /// Desktop: the items at the two ends of a row. Phone: one under the other
+  /// when they do not fit.
+  Widget _spreadRow(
+    List<Widget> items, {
+    CrossAxisAlignment align = CrossAxisAlignment.center,
+  }) => isPhoneLayout(context)
+      ? Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: items,
+        )
+      : Row(
+          crossAxisAlignment: align,
+          children: [items.first, const Spacer(), ...items.skip(1)],
+        );
+
   /// Tavily Research in its own card. It runs in [AppState], so the spinner
   /// keeps going after the dialog closes and reopens.
   /// Offline sessions show only a saved report (Research needs the server).
@@ -1019,7 +1059,7 @@ class _ArticleDialogState extends State<_ArticleDialog> {
           : Container(
               margin: const EdgeInsets.only(top: 24),
               width: double.infinity,
-              padding: const EdgeInsets.all(20),
+              padding: EdgeInsets.all(isPhoneLayout(context) ? 16 : 20),
               decoration: BoxDecoration(
                 color: AppColors.surfaceAlt,
                 borderRadius: BorderRadius.circular(16),
@@ -1053,7 +1093,8 @@ class _ArticleDialogState extends State<_ArticleDialog> {
     final id = widget.article.id;
     final r = _state.researchFor(id);
     final error = _state.researchError(id);
-    final heading = Row(
+    final title = Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
         const Icon(
           Icons.travel_explore_rounded,
@@ -1069,27 +1110,29 @@ class _ArticleDialogState extends State<_ArticleDialog> {
             fontWeight: FontWeight.w600,
           ),
         ),
-        const Spacer(),
-        if (r != null)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(
-              color: AppColors.border,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Text(
-              r.cached
-                  ? 'Saved report · 0 credits'
-                  : '${(r.credits ?? 0).round()} Tavily credits',
-              style: GoogleFonts.inter(
-                color: AppColors.mint,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
       ],
     );
+    final heading = _spreadRow([
+      title,
+      if (r != null)
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: AppColors.border,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text(
+            r.cached
+                ? 'Saved report · 0 credits'
+                : '${(r.credits ?? 0).round()} Tavily credits',
+            style: GoogleFonts.inter(
+              color: AppColors.mint,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+    ]);
 
     if (_state.isResearching(id)) {
       return Column(
@@ -1372,12 +1415,15 @@ class _CommentTile extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Text(
-                    comment.username.isEmpty ? 'Reader' : comment.username,
-                    style: GoogleFonts.inter(
-                      color: AppColors.textPrimary,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
+                  Flexible(
+                    child: Text(
+                      comment.username.isEmpty ? 'Reader' : comment.username,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(
+                        color: AppColors.textPrimary,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                   if (created != null) ...[

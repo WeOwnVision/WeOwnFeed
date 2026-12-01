@@ -12,7 +12,7 @@
 ```text
 app/
 ├── lib/
-│   ├── main.dart              # Entry: web → WebGate, mobile → HomePage
+│   ├── main.dart              # Entry: web → WebGate, native mobile app → HomePage
 │   ├── services/
 │   │   ├── api_service.dart   # The only HTTP client (takes an injectable http.Client)
 │   │   ├── local_cache.dart   # Legacy localStorage feed cache
@@ -20,7 +20,7 @@ app/
 │   ├── state/app_state.dart   # All session, feed, onboarding, brief, fact check, research state
 │   ├── models/api_models.dart # JSON models (fromJson/toJson) shared by every layer
 │   ├── offline/               # (planned) offline backend, snapshot store, local DB, ranking
-│   ├── web/                   # Web pages, shell, dialogs, widgets
+│   ├── web/                   # Web pages, shell, dialogs, widgets (responsive.dart: desktop or mobile layout)
 │   └── data/seed_articles.dart# Made-up placeholders; never shown as news
 ├── assets/offline/            # (planned) snapshot.json exported from the server
 ├── tool/                      # (planned) export_snapshot.dart

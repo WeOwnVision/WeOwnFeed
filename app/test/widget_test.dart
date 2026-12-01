@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
@@ -11,6 +12,7 @@ import 'package:weownfeed/models/api_models.dart';
 import 'package:weownfeed/screens/home_page.dart';
 import 'package:weownfeed/services/api_service.dart';
 import 'package:weownfeed/state/app_state.dart';
+import 'package:weownfeed/web/mobile_shell.dart';
 import 'package:weownfeed/web/web_gate.dart';
 import 'package:weownfeed/web/web_shell.dart';
 import 'package:weownfeed/web/widgets/origins_panel.dart';
@@ -299,6 +301,41 @@ Future<void> _prime(WidgetTester tester) => tester.runAsync(() async {
   await AppState.instance.ensureFeed();
   await AppState.instance.loadBrief();
 });
+
+/// Real fonts instead of the test font, so an overflow in the mobile layout
+/// is a real one and fails the test.
+Future<void> _loadFonts() async {
+  const weights = {
+    'regular': 'Regular',
+    '500': 'Medium',
+    '600': 'SemiBold',
+    '700': 'Bold',
+    '800': 'ExtraBold',
+    'italic': 'Italic',
+  };
+  const missing = {
+    'PlayfairDisplay_800',
+    'PlayfairDisplay_italic',
+    'SourceSerif4_800',
+    'Inter_italic',
+  };
+  for (final family in const ['Inter', 'PlayfairDisplay', 'SourceSerif4']) {
+    for (final MapEntry(:key, :value) in weights.entries) {
+      if (missing.contains('${family}_$key')) continue;
+      final loader = FontLoader('${family}_$key')
+        ..addFont(rootBundle.load('assets/google_fonts/$family-$value.ttf'));
+      await loader.load();
+    }
+  }
+}
+
+Future<void> _pumpMobile(WidgetTester tester, Widget home, Size size) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(MaterialApp(home: home));
+  await _settle(tester);
+}
 
 void _useServer(MockClient client) {
   AppState.instance = AppState(
@@ -1038,5 +1075,164 @@ void main() {
     expect(find.text('Reuters wire · 2 outlets'), findsOneWidget);
     expect(find.text('Own reporting'), findsOneWidget);
     expect(find.textContaining('2 independent origins'), findsOneWidget);
+  });
+
+  group('mobile layout', () {
+    setUpAll(_loadFonts);
+
+    const sizes = [
+      Size(320, 568),
+      Size(390, 844),
+      Size(844, 390),
+      Size(820, 1180),
+    ];
+
+    Future<void> signIn(WidgetTester tester) => tester.runAsync(() async {
+      await AppState.instance.login('can_test', _password);
+      await AppState.instance.ensureFeed();
+      await AppState.instance.loadBrief();
+    });
+
+    for (final size in sizes) {
+      final name = '${size.width.toInt()}x${size.height.toInt()}';
+      for (final scale in const [1.0, 1.25]) {
+        testWidgets('pages @ $name fit, text size $scale', (tester) async {
+          final state = AppState.instance;
+          await signIn(tester);
+          state.setFontScale(scale);
+          await _pumpMobile(tester, const WebShell(), size);
+          expect(find.byType(MobileShell), findsOneWidget);
+          for (var page = 0; page < WebShell.pages.length; page++) {
+            state.goTo(page);
+            await _settle(tester);
+            expect(tester.takeException(), isNull, reason: 'page $page');
+          }
+        });
+      }
+
+      testWidgets('login, story and chat @ $name fit', (tester) async {
+        await _pumpMobile(tester, const WebGate(), size);
+        expect(find.text('Welcome'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        final state = AppState.instance;
+        await signIn(tester);
+        state.goTo(AppState.navDiscover);
+        await _settle(tester);
+        final card = find.text('Story number 0 about chips').first;
+        await tester.ensureVisible(card);
+        await tester.tap(card);
+        await _settle(tester);
+        expect(find.text('Full text of the story.'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.byIcon(Icons.close_rounded).last);
+        await _settle(tester);
+        expect(find.text('Full text of the story.'), findsNothing);
+
+        state.askAbout(state.feed.first);
+        await _settle(tester);
+        await tester.tap(find.byTooltip('Chat context'));
+        await _settle(tester);
+        expect(find.text('CHAT CONTEXT'), findsOneWidget);
+        Navigator.of(tester.element(find.text('CHAT CONTEXT'))).pop();
+        await _settle(tester);
+        await tester.tap(find.byTooltip('All chats'));
+        await _settle(tester);
+        await tester.tap(find.text('Your chat'));
+        await _settle(tester);
+        expect(find.text('Chats'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('onboarding @ $name fits', (tester) async {
+        _useServer(_server(onboarded: false));
+        await _pumpMobile(tester, const WebGate(), size);
+        final state = AppState.instance;
+        await tester.runAsync(() => state.login('new_reader', _password));
+        await _settle(tester);
+        Future<void> tap(String text) async {
+          await tester.ensureVisible(find.text(text));
+          await tester.tap(find.text(text));
+          await _settle(tester);
+          expect(tester.takeException(), isNull, reason: 'after "$text"');
+        }
+
+        await tap('Artificial Intelligence');
+        for (var i = 0; i < 4; i++) {
+          await tap('Next');
+        }
+        await tap('Continue');
+        expect(state.onboardingStep, isNot(OnboardingStep.pick));
+        while (state.onboardingStep == OnboardingStep.taste) {
+          await tap('Not for me');
+        }
+        await _settle(tester);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('settings and the interest editor @ $name fit', (
+        tester,
+      ) async {
+        final state = AppState.instance;
+        await signIn(tester);
+        state.goTo(AppState.navProfile);
+        await _pumpMobile(tester, const WebShell(), size);
+        await tester.ensureVisible(find.text('Settings'));
+        await tester.tap(find.text('Settings'));
+        await _settle(tester);
+        await tester.ensureVisible(find.text('Interests'));
+        await tester.tap(find.text('Interests'));
+        await _settle(tester);
+        expect(find.text('Edit interests'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('bottom menu switches pages; "More" holds the rest', (
+      tester,
+    ) async {
+      final state = AppState.instance;
+      await signIn(tester);
+      await _pumpMobile(tester, const WebShell(), const Size(390, 844));
+      await tester.tap(find.text('Feed'));
+      await _settle(tester);
+      expect(state.navIndex, AppState.navFeed);
+      await tester.tap(find.text('More'));
+      await _settle(tester);
+      await tester.tap(find.text('Site Watch'));
+      await _settle(tester);
+      expect(state.navIndex, AppState.navSites);
+
+      // The system back button returns to Home.
+      await tester.binding.handlePopRoute();
+      await _settle(tester);
+      expect(state.navIndex, AppState.navHome);
+    });
+
+    testWidgets('a swipe by touch likes the story', (tester) async {
+      final state = AppState.instance;
+      await signIn(tester);
+      state.goTo(AppState.navFeed);
+      await _pumpMobile(tester, const WebShell(), const Size(390, 844));
+      final first = state.currentFeedArticle!;
+      await tester.drag(find.text(first.title).last, const Offset(140, 0));
+      await _settle(tester);
+      expect(state.isLiked(first.id), isTrue);
+    });
+
+    for (final platform in const [
+      TargetPlatform.windows,
+      TargetPlatform.macOS,
+      TargetPlatform.linux,
+    ]) {
+      testWidgets(
+        '${platform.name} keeps the desktop layout when narrow',
+        (tester) async {
+          await _pumpAt(tester, const WebShell(), const Size(500, 900));
+          expect(find.byType(MobileShell), findsNothing);
+          expect(find.text('Profile & Settings'), findsWidgets);
+        },
+        variant: TargetPlatformVariant.only(platform),
+      );
+    }
   });
 }

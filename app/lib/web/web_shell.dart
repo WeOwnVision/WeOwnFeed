@@ -7,6 +7,7 @@ import '../services/api_service.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../widgets/common.dart';
+import 'mobile_shell.dart';
 import 'pages/web_chat_page.dart';
 import 'pages/web_discover_page.dart';
 import 'pages/web_feed_page.dart';
@@ -14,11 +15,13 @@ import 'pages/web_home_page.dart';
 import 'pages/web_profile_page.dart';
 import 'pages/web_research_page.dart';
 import 'pages/web_sites_page.dart';
+import 'responsive.dart';
 import 'widgets/article_dialog.dart';
 import 'widgets/tavily_terminal.dart';
 import 'widgets/web_ui.dart';
 
 /// Skeleton of the web (desktop) UI: menu on the left, bar on top, page on the right.
+/// Phones and tablets get [MobileShell] instead.
 class WebShell extends StatelessWidget {
   const WebShell({super.key});
 
@@ -26,49 +29,49 @@ class WebShell extends StatelessWidget {
   static const double minWidth = 1200;
   static const double minHeight = 700;
 
-  static const pages = <_WebPage>[
-    _WebPage(
+  static const pages = <WebPage>[
+    WebPage(
       icon: Icons.home_outlined,
       activeIcon: Icons.home_rounded,
       label: 'Home',
       title: 'Home',
     ),
-    _WebPage(
+    WebPage(
       icon: Icons.view_carousel_outlined,
       activeIcon: Icons.view_carousel,
       label: 'WOF Feed',
       title: 'WOF Feed',
       subtitle: 'Swipe and react',
     ),
-    _WebPage(
+    WebPage(
       icon: Icons.forum_outlined,
       activeIcon: Icons.forum,
       label: 'WAI Assistant',
       title: 'WAI',
       subtitle: 'Your news assistant',
     ),
-    _WebPage(
+    WebPage(
       icon: Icons.explore_outlined,
       activeIcon: Icons.explore,
       label: 'Discover',
       title: 'Discover',
       subtitle: 'Search & explore news',
     ),
-    _WebPage(
+    WebPage(
       icon: Icons.travel_explore_outlined,
       activeIcon: Icons.travel_explore_rounded,
       label: 'Research',
       title: 'Research',
       subtitle: 'Cited reports on the stories you dug into',
     ),
-    _WebPage(
+    WebPage(
       icon: Icons.language_outlined,
       activeIcon: Icons.language_rounded,
       label: 'Site Watch',
       title: 'Site Watch',
       subtitle: 'Follow any newsroom or blog, even without RSS',
     ),
-    _WebPage(
+    WebPage(
       icon: Icons.person_outline_rounded,
       activeIcon: Icons.person_rounded,
       label: 'Profile & Settings',
@@ -91,6 +94,16 @@ class WebShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = AppState.instance;
+    if (isMobileLayout(context)) {
+      return MobileShell(
+        bannersBuilder: () => [
+          if (state.isOffline) const _OfflineBanner(),
+          if (_debug) _ModeBadge(live: state.isLive),
+        ],
+        actions: const [_NotificationsButton(), _ProfileMenu()],
+        pageBuilder: (index) => _pageBody(index, live: state.isLive),
+      );
+    }
     return Scaffold(
       backgroundColor: AppColors.background,
       body: LayoutBuilder(
@@ -163,8 +176,9 @@ class WebShell extends StatelessWidget {
   }
 }
 
-class _WebPage {
-  const _WebPage({
+/// A page in the menu.
+class WebPage {
+  const WebPage({
     required this.icon,
     required this.activeIcon,
     required this.label,
@@ -299,7 +313,7 @@ class _SideNavTile extends StatelessWidget {
     this.badge,
   });
 
-  final _WebPage page;
+  final WebPage page;
   final bool selected;
   final VoidCallback onTap;
 
@@ -658,6 +672,7 @@ class _NotificationsButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = AppState.instance;
+    final size = isMobileLayout(context) ? 40.0 : 46.0;
     return ListenableBuilder(
       listenable: state,
       builder: (context, _) => PopupMenuButton<int>(
@@ -752,8 +767,8 @@ class _NotificationsButton extends StatelessWidget {
           clipBehavior: Clip.none,
           children: [
             Container(
-              width: 46,
-              height: 46,
+              width: size,
+              height: size,
               decoration: BoxDecoration(
                 color: AppColors.surface,
                 shape: BoxShape.circle,
@@ -767,8 +782,8 @@ class _NotificationsButton extends StatelessWidget {
             ),
             if (state.unreadNotifications > 0)
               Positioned(
-                right: 11,
-                top: 11,
+                right: size * 11 / 46,
+                top: size * 11 / 46,
                 child: Container(
                   width: 8,
                   height: 8,
@@ -798,7 +813,10 @@ class _ModeBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 6),
+      padding: EdgeInsets.symmetric(
+        horizontal: isMobileLayout(context) ? 16 : 40,
+        vertical: 6,
+      ),
       color: AppColors.surfaceAlt,
       child: Text(
         live
@@ -821,7 +839,10 @@ class _OfflineBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 10),
+      padding: EdgeInsets.symmetric(
+        horizontal: isMobileLayout(context) ? 16 : 40,
+        vertical: 10,
+      ),
       color: AppColors.surfaceAlt,
       child: Row(
         children: [
@@ -891,7 +912,10 @@ class _ProfileMenu extends StatelessWidget {
         const PopupMenuDivider(),
         item(1, Icons.logout_rounded, 'Log out', color: AppColors.dislike),
       ],
-      child: UserAvatar(size: 46, url: AppState.instance.user?.avatarUrl),
+      child: UserAvatar(
+        size: isMobileLayout(context) ? 40 : 46,
+        url: AppState.instance.user?.avatarUrl,
+      ),
     );
   }
 }

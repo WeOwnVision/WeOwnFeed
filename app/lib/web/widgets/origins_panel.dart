@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../models/api_models.dart';
 import '../../theme/app_colors.dart';
+import '../responsive.dart';
 
 /// "7 outlets → 2 independent origins". The outlets that ran a story first
 /// show side by side, then collapse into their origins: a wire agency and
@@ -51,6 +52,28 @@ class _OriginsPanelState extends State<OriginsPanel> {
     final a = widget.article;
     final outlets = a.alsoPublishedByCount + 1;
     final origins = a.origins.length;
+    final phone = isPhoneLayout(context);
+    final outletsText = Text(
+      '$outlets outlets',
+      style: GoogleFonts.inter(
+        color: AppColors.textPrimary,
+        fontSize: phone ? 13 : 14,
+        fontWeight: FontWeight.w700,
+      ),
+    );
+    final originsText = AnimatedOpacity(
+      duration: const Duration(milliseconds: 300),
+      opacity: _grouped ? 1 : 0,
+      child: Text(
+        '${phone ? '→ ' : '  →  '}$origins independent '
+        '${origins == 1 ? 'origin' : 'origins'}',
+        style: GoogleFonts.inter(
+          color: AppColors.mint,
+          fontSize: phone ? 13 : 14,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
@@ -76,28 +99,18 @@ class _OriginsPanelState extends State<OriginsPanel> {
                   color: AppColors.mint,
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  '$outlets outlets',
-                  style: GoogleFonts.inter(
-                    color: AppColors.textPrimary,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                AnimatedOpacity(
-                  duration: const Duration(milliseconds: 300),
-                  opacity: _grouped ? 1 : 0,
-                  child: Text(
-                    '  →  $origins independent '
-                    '${origins == 1 ? 'origin' : 'origins'}',
-                    style: GoogleFonts.inter(
-                      color: AppColors.mint,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
+                if (phone)
+                  Expanded(
+                    child: Wrap(
+                      spacing: 6,
+                      children: [outletsText, originsText],
                     ),
-                  ),
-                ),
-                const Spacer(),
+                  )
+                else ...[
+                  outletsText,
+                  originsText,
+                  const Spacer(),
+                ],
                 Icon(
                   _grouped
                       ? Icons.unfold_more_rounded
@@ -159,7 +172,8 @@ class _OriginsPanelState extends State<OriginsPanel> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Padding(
-                padding: const EdgeInsets.only(top: 6),
+                // Phone: level with the first chip.
+                padding: EdgeInsets.only(top: isPhoneLayout(context) ? 16 : 6),
                 child: Icon(
                   o.wire ? Icons.cell_tower_rounded : Icons.edit_note_rounded,
                   size: 16,
@@ -167,34 +181,48 @@ class _OriginsPanelState extends State<OriginsPanel> {
                 ),
               ),
               const SizedBox(width: 8),
-              SizedBox(
-                width: 190,
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 5),
-                  child: Text(
-                    o.wire
-                        ? '${o.name} wire · ${o.outlets.length} '
-                              '${o.outlets.length == 1 ? 'outlet' : 'outlets'}'
-                        : 'Own reporting',
-                    style: GoogleFonts.inter(
-                      color: o.wire ? AppColors.contested : AppColors.textBody,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                    ),
+              if (isPhoneLayout(context))
+                // Phone: the outlets after their origin's name.
+                Expanded(
+                  child: Wrap(
+                    spacing: 10,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      _originLabel(o),
+                      for (final outlet in o.outlets) _chip(outlet),
+                    ],
                   ),
-                ),
-              ),
-              Expanded(
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [for (final outlet in o.outlets) _chip(outlet)],
-                ),
-              ),
+                )
+              else ...[
+                SizedBox(width: 190, child: _originLabel(o)),
+                Expanded(child: _outletChips(o)),
+              ],
             ],
           ),
         ),
     ],
+  );
+
+  Widget _originLabel(StoryOrigin o) => Padding(
+    padding: EdgeInsets.only(top: isPhoneLayout(context) ? 0 : 5),
+    child: Text(
+      o.wire
+          ? '${o.name} wire · ${o.outlets.length} '
+                '${o.outlets.length == 1 ? 'outlet' : 'outlets'}'
+          : 'Own reporting',
+      style: GoogleFonts.inter(
+        color: o.wire ? AppColors.contested : AppColors.textBody,
+        fontSize: 12.5,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+  );
+
+  Widget _outletChips(StoryOrigin o) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [for (final outlet in o.outlets) _chip(outlet)],
   );
 
   Widget _chip(String outlet) {

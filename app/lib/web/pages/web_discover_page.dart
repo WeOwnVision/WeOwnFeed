@@ -10,6 +10,7 @@ import '../../state/app_state.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/smooth_scroll.dart';
 import '../../widgets/state_views.dart';
+import '../responsive.dart';
 import '../widgets/web_ui.dart';
 
 /// Discover: natural-language search, category tags and a side panel.
@@ -150,35 +151,72 @@ class _WebDiscoverPageState extends State<WebDiscoverPage> {
       listenable: _state,
       builder: (context, _) => SingleChildScrollView(
         controller: _scroll,
-        padding: const EdgeInsets.fromLTRB(40, 32, 40, 56),
+        padding: pagePadding(
+          context,
+          const EdgeInsets.fromLTRB(40, 32, 40, 56),
+        ),
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 1320),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
+            child: isMobileLayout(context)
+                ? _mobileBody()
+                : Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _buildSearchBar(),
-                      const SizedBox(height: 26),
-                      _buildTags(),
-                      const SizedBox(height: 34),
-                      ..._buildResults(),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _buildSearchBar(),
+                            const SizedBox(height: 26),
+                            _buildTags(),
+                            const SizedBox(height: 34),
+                            ..._buildResults(),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 32),
+                      SizedBox(
+                        width: 340,
+                        child: _SidePanel(state: _state, onTopic: _searchFor),
+                      ),
                     ],
                   ),
-                ),
-                const SizedBox(width: 32),
-                SizedBox(
-                  width: 340,
-                  child: _SidePanel(state: _state, onTopic: _searchFor),
-                ),
-              ],
-            ),
           ),
         ),
       ),
+    );
+  }
+
+  /// Mobile: one column; the trending topics are chips above the stories.
+  Widget _mobileBody() {
+    final searching = _query.length >= ApiService.minSearchLength;
+    final topics = _SidePanel.topicsOf(_state);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildSearchBar(),
+        const SizedBox(height: 16),
+        _buildTags(),
+        if (!searching && _tag == null && topics.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          const OverlineLabel('Trending topics'),
+          const SizedBox(height: 10),
+          ChipStrip(
+            children: [
+              for (final (tag, _) in topics)
+                PillButton(
+                  label: _SidePanel.label(tag),
+                  selected: false,
+                  dense: true,
+                  onTap: () => _searchFor(_SidePanel.label(tag)),
+                ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 24),
+        ..._buildResults(),
+      ],
     );
   }
 
@@ -295,11 +333,14 @@ class _WebDiscoverPageState extends State<WebDiscoverPage> {
   );
 
   Widget _buildSearchBar() {
+    final mobile = isMobileLayout(context);
     return SizedBox(
-      height: 56,
+      height: mobile ? 50 : 56,
       child: TextField(
         controller: _search,
-        autofocus: _state.searchQuery.isEmpty,
+        // On mobile it would open the keyboard over the page.
+        autofocus: !mobile && _state.searchQuery.isEmpty,
+        textInputAction: TextInputAction.search,
         onChanged: _onQueryChanged,
         onSubmitted: (_) {
           _debounce?.cancel();
@@ -308,7 +349,9 @@ class _WebDiscoverPageState extends State<WebDiscoverPage> {
         cursorColor: AppColors.accentLight,
         style: GoogleFonts.inter(color: AppColors.textPrimary, fontSize: 15.5),
         decoration: InputDecoration(
-          hintText: 'Search in plain English, e.g. "new GPU chips"…',
+          hintText: isPhoneLayout(context)
+              ? 'Search, e.g. "new GPU chips"…'
+              : 'Search in plain English, e.g. "new GPU chips"…',
           hintStyle: GoogleFonts.inter(
             color: AppColors.textMuted,
             fontSize: 15.5,
@@ -345,6 +388,15 @@ class _WebDiscoverPageState extends State<WebDiscoverPage> {
   }
 
   Widget _buildTags() {
+    final tags = [
+      for (final tag in macroCategories)
+        PillButton(
+          label: tag,
+          selected: _tag == tag,
+          showCheck: true,
+          onTap: () => _selectTag(_tag == tag ? null : tag),
+        ),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -361,19 +413,10 @@ class _WebDiscoverPageState extends State<WebDiscoverPage> {
           ],
         ),
         const SizedBox(height: 12),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            for (final tag in macroCategories)
-              PillButton(
-                label: tag,
-                selected: _tag == tag,
-                showCheck: true,
-                onTap: () => _selectTag(_tag == tag ? null : tag),
-              ),
-          ],
-        ),
+        if (isMobileLayout(context))
+          ChipStrip(children: tags)
+        else
+          Wrap(spacing: 10, runSpacing: 10, children: tags),
       ],
     );
   }
@@ -390,7 +433,11 @@ class _Grid extends StatelessWidget {
     const gap = 20.0;
     return LayoutBuilder(
       builder: (context, c) {
-        final columns = c.maxWidth >= 900 ? 3 : 2;
+        final columns = c.maxWidth >= 900
+            ? 3
+            : isPhoneLayout(context)
+            ? 1
+            : 2;
         final w = (c.maxWidth - gap * (columns - 1)) / columns;
         final cards = <Widget>[
           if (articles != null)
@@ -484,7 +531,7 @@ class _SidePanel extends StatelessWidget {
   final ValueChanged<String> onTopic;
 
   /// The most frequent subtopic tags in the feed.
-  List<(String, int)> get _topics {
+  static List<(String, int)> topicsOf(AppState state) {
     final counts = <String, int>{};
     for (final a in state.feed) {
       for (final t in a.microTags) {
@@ -496,7 +543,7 @@ class _SidePanel extends StatelessWidget {
     return [for (final e in sorted.take(6)) (e.key, e.value)];
   }
 
-  static String _label(String tag) => tag
+  static String label(String tag) => tag
       .split(RegExp(r'[_\s]+'))
       .where((w) => w.isNotEmpty)
       .map(
@@ -509,7 +556,7 @@ class _SidePanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final top = state.feed.isEmpty ? null : state.feed.first;
-    final topics = _topics;
+    final topics = topicsOf(state);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -566,7 +613,7 @@ class _SidePanel extends StatelessWidget {
                 const SizedBox(height: 14),
                 for (var i = 0; i < topics.length; i++)
                   Hoverable(
-                    onTap: () => onTopic(_label(topics[i].$1)),
+                    onTap: () => onTopic(label(topics[i].$1)),
                     builder: (context, hovered) => Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
@@ -591,7 +638,7 @@ class _SidePanel extends StatelessWidget {
                           ),
                           Expanded(
                             child: Text(
-                              _label(topics[i].$1),
+                              label(topics[i].$1),
                               style: GoogleFonts.inter(
                                 color: AppColors.textPrimary,
                                 fontSize: 13.5,

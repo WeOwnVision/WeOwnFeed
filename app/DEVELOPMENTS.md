@@ -251,3 +251,9 @@ check → ~8 MB raw / ~2.5 MB gzip for ~1,500 stories.
 - **What:** `web/favicon.png` (64 px) and `web/icons/Icon-{192,512}.png`, `Icon-maskable-{192,512}.png` made from `Images/WOF_LOGO_SQUARE.jpg` (Pillow in a scratchpad venv, not a project dependency): the favicon and normal icons are cropped around the logo, the maskable icons use the whole image so the logo stays inside the safe zone. Offline build and Vercel deploy as in T6.2.
 - **Result:** https://weownfeed.vercel.app serves the new favicon and icons (checked against the local files).
 - **Conditions / deviations:** browsers cache favicons; an open tab may show the old icon until a hard reload.
+
+### 2026-12-01 — Mobile layout of the website
+- **What:** phones and tablets that open the website get a mobile layout: `lib/web/responsive.dart` (which layout, shared sizes) and `lib/web/mobile_shell.dart` (top bar, bottom menu, WOF Feed category tabs). Every page and dialog got a one-column variant; story details and the interest editor fill a phone's screen; the Tavily terminal is an overlay. The bottom menu has Home, Feed, Discover, Research, Profile offline; Home, Feed, WAI, Discover, More live (More: Research, Site Watch, Profile).
+- **Desktop is unchanged:** the mobile layout needs an Android or iOS browser (`defaultTargetPlatform`) narrower than 1200 px, so a narrow desktop window keeps the desktop layout. Release builds before and after were driven through the same 31 screens at 1440×900 (offline): pixel-identical except a blinking text cursor and the terminal's pulsing dot.
+- **Result:** `flutter analyze` clean, `flutter test` **144 / 144** (25 new: 320×568, 390×844, 844×390 and 820×1180 with real fonts, any overflow fails). Checked in Chrome with Android and iPhone emulation, by touch.
+- **Conditions / deviations:** not deployed and not committed. Not tried on a real phone. `WebSitesPage` now loads after its first frame (a debug-mode assertion fired when switching to it).

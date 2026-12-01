@@ -12,11 +12,12 @@ import '../../theme/app_colors.dart';
 import '../../widgets/common.dart';
 import '../../widgets/smooth_scroll.dart';
 import '../../widgets/state_views.dart';
+import '../responsive.dart';
 import '../widgets/article_dialog.dart';
 import '../widgets/web_ui.dart';
 
 /// WOF card swiping screen. Used with mouse dragging and keyboard shortcuts
-/// (← skip, → like, ↑ send to WAI, Space details).
+/// (← skip, → like, ↑ send to WAI, Space details); by touch on mobile.
 class WebFeedPage extends StatefulWidget {
   const WebFeedPage({super.key});
 
@@ -29,6 +30,9 @@ class _WebFeedPageState extends State<WebFeedPage>
   static const _cardWidth = 560.0;
   static const _cardHeight = 600.0;
   static const _swipeThreshold = 150.0;
+
+  /// A thumb travels less than a mouse.
+  static const _touchThreshold = 90.0;
 
   final _state = AppState.instance;
   final _focusNode = FocusNode();
@@ -82,7 +86,9 @@ class _WebFeedPageState extends State<WebFeedPage>
   void _onDragEnd(DragEndDetails d) {
     final v = d.primaryVelocity ?? 0;
     final dx = _dx.value;
-    if (dx.abs() > _swipeThreshold || v.abs() > 900) {
+    final mobile = isMobileLayout(context);
+    final threshold = mobile ? _touchThreshold : _swipeThreshold;
+    if (dx.abs() > threshold || v.abs() > (mobile ? 600 : 900)) {
       _swipe(like: (dx + v * 0.1) > 0);
     } else {
       _animateTo(0, Curves.easeOutBack);
@@ -129,30 +135,68 @@ class _WebFeedPageState extends State<WebFeedPage>
         onTap: _focusNode.requestFocus,
         child: ListenableBuilder(
           listenable: _state,
-          builder: (context, _) => SingleChildScrollView(
-            controller: _scroll,
-            padding: const EdgeInsets.fromLTRB(40, 32, 40, 48),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1320),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: _buildDeckColumn()),
-                    const SizedBox(width: 32),
-                    SizedBox(width: 340, child: _SidePanel(state: _state)),
-                  ],
+          builder: (context, _) => isMobileLayout(context)
+              ? _mobileBody()
+              : SingleChildScrollView(
+                  controller: _scroll,
+                  padding: const EdgeInsets.fromLTRB(40, 32, 40, 48),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1320),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: _buildDeckColumn()),
+                          const SizedBox(width: 32),
+                          SizedBox(
+                            width: 340,
+                            child: _SidePanel(state: _state),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-            ),
-          ),
         ),
       ),
     );
   }
 
+  /// Mobile: the card and the buttons fill the screen; the desktop's right
+  /// panel continues below them.
+  Widget _mobileBody() {
+    return LayoutBuilder(
+      builder: (context, c) {
+        const padding = EdgeInsets.fromLTRB(16, 12, 16, 20);
+        // Everything around the card: header, back cards, buttons, gaps.
+        const around = 184.0;
+        final size = Size(
+          math.min(c.maxWidth - padding.horizontal, _cardWidth),
+          (c.maxHeight - around).clamp(400.0, 640.0),
+        );
+        return SingleChildScrollView(
+          controller: _scroll,
+          padding: padding,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _cardWidth),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildDeckColumn(cardSize: size),
+                  const SizedBox(height: 24),
+                  _SidePanel(state: _state),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   /// When no cards are left: error, loading or "that's all".
-  Widget _emptyDeck() {
+  Widget _emptyDeck(Size cardSize) {
     if (_state.feedError != null) {
       return ErrorView(error: _state.feedError!, onRetry: _state.loadMoreFeed);
     }
@@ -160,12 +204,16 @@ class _WebFeedPageState extends State<WebFeedPage>
       return const LoadingView(message: 'Loading stories…');
     }
     return _EndCard(
+      size: cardSize,
       category: _state.feedCategory,
       onRestart: _state.rereadFeed,
     );
   }
 
-  Widget _buildDeckColumn() {
+  Widget _buildDeckColumn({
+    Size cardSize = const Size(_cardWidth, _cardHeight),
+  }) {
+    final mobile = isMobileLayout(context);
     final deck = _state.deck;
     final current = deck.firstOrNull;
     final total = _state.feedFor(_state.feedCategory).length;
@@ -179,31 +227,32 @@ class _WebFeedPageState extends State<WebFeedPage>
           total: total,
           loading: _state.feedHasMore,
         ),
-        const SizedBox(height: 20),
+        SizedBox(height: mobile ? 12 : 20),
         SizedBox(
-          width: _cardWidth + 40,
-          height: _cardHeight + 24,
+          width: mobile ? cardSize.width : cardSize.width + 40,
+          height: cardSize.height + (mobile ? 8 : 24),
           child: current == null
-              ? _emptyDeck()
+              ? _emptyDeck(cardSize)
               : Stack(
                   alignment: Alignment.topCenter,
                   clipBehavior: Clip.none,
                   children: [
                     // Cards behind (deck view).
                     for (var depth = 2; depth >= 1; depth--)
-                      if (depth < deck.length) _backCard(deck[depth], depth),
-                    _frontCard(current, done, total),
+                      if (depth < deck.length)
+                        _backCard(deck[depth], depth, cardSize),
+                    _frontCard(current, done, total, cardSize),
                   ],
                 ),
         ),
-        const SizedBox(height: 28),
+        SizedBox(height: mobile ? 8 : 28),
         _ActionBar(
           enabled: current != null,
           onDislike: () => _swipe(like: false),
           onWai: _state.isLive ? _sendToWai : null,
           onLike: () => _swipe(like: true),
         ),
-        const SizedBox(height: 18),
+        SizedBox(height: mobile ? 14 : 18),
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -214,7 +263,9 @@ class _WebFeedPageState extends State<WebFeedPage>
             ),
             const SizedBox(width: 8),
             Text(
-              'Drag the card or use ← → to react',
+              mobile
+                  ? 'Swipe right to like, left to skip'
+                  : 'Drag the card or use ← → to react',
               style: GoogleFonts.inter(
                 color: AppColors.textMuted,
                 fontSize: 13,
@@ -226,9 +277,11 @@ class _WebFeedPageState extends State<WebFeedPage>
     );
   }
 
-  Widget _backCard(Article news, int depth) {
+  Widget _backCard(Article news, int depth, Size cardSize) {
     final card = RepaintBoundary(
-      child: IgnorePointer(child: _NewsSwipeCard(news: news)),
+      child: IgnorePointer(
+        child: _NewsSwipeCard(news: news, size: cardSize),
+      ),
     );
     Widget place(double d) => Positioned(
       top: 12.0 * d,
@@ -247,7 +300,7 @@ class _WebFeedPageState extends State<WebFeedPage>
     );
   }
 
-  Widget _frontCard(Article news, int index, int total) {
+  Widget _frontCard(Article news, int index, int total, Size cardSize) {
     return Positioned(
       top: 0,
       child: MouseRegion(
@@ -266,6 +319,7 @@ class _WebFeedPageState extends State<WebFeedPage>
             child: RepaintBoundary(
               child: _NewsSwipeCard(
                 news: news,
+                size: cardSize,
                 position: '${index + 1}/$total',
                 drag: _dx,
               ),
@@ -288,9 +342,15 @@ class _WebFeedPageState extends State<WebFeedPage>
 // Kart
 // ---------------------------------------------------------------------------
 class _NewsSwipeCard extends StatelessWidget {
-  const _NewsSwipeCard({required this.news, this.position, this.drag});
+  const _NewsSwipeCard({
+    required this.news,
+    required this.size,
+    this.position,
+    this.drag,
+  });
 
   final Article news;
+  final Size size;
   final String? position;
 
   /// The front card's offset; the LIKE / NOPE stamp appears from it.
@@ -299,9 +359,11 @@ class _NewsSwipeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final reasons = AppState.instance.reasonsFor(news);
+    final mobile = isMobileLayout(context);
+    final inset = mobile ? 12.0 : 18.0;
     return Container(
-      width: _WebFeedPageState._cardWidth,
-      height: _WebFeedPageState._cardHeight,
+      width: size.width,
+      height: size.height,
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(28),
@@ -321,7 +383,10 @@ class _NewsSwipeCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SizedBox(
-                height: 290,
+                // On a short screen the text keeps its room, not the image.
+                height: mobile
+                    ? size.height - math.max(size.height * 0.56, 250)
+                    : 290,
                 width: double.infinity,
                 child: Stack(
                   fit: StackFit.expand,
@@ -337,8 +402,8 @@ class _NewsSwipeCard extends StatelessWidget {
                       ),
                     ),
                     Positioned(
-                      left: 18,
-                      top: 18,
+                      left: inset,
+                      top: inset,
                       child: Row(
                         children: [
                           _GlassPill(
@@ -367,7 +432,8 @@ class _NewsSwipeCard extends StatelessWidget {
                         ],
                       ),
                     ),
-                    if (position != null)
+                    // Mobile: the header above already counts the stories.
+                    if (position != null && !mobile)
                       Positioned(
                         right: 18,
                         top: 18,
@@ -387,85 +453,87 @@ class _NewsSwipeCard extends StatelessWidget {
                 ),
               ),
               Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(30, 6, 30, 24),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // "Why this story": makes personalization visible.
-                      if (reasons.isNotEmpty) ...[
-                        Text(
-                          'Because you follow ${reasons.join(' · ')}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.inter(
-                            color: AppColors.mint,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                      ],
-                      Text(
-                        news.title,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.playfairDisplay(
-                          color: AppColors.textPrimary,
-                          fontSize: 28,
-                          fontWeight: FontWeight.w500,
-                          height: 1.3,
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        news.summary,
-                        maxLines: reasons.isEmpty ? 4 : 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.sourceSerif4(
-                          color: AppColors.textBody,
-                          fontSize: 16.5,
-                          height: 1.6,
-                        ),
-                      ),
-                      const Spacer(),
-                      if (news.hasAlsoPublished) ...[
-                        AlsoPublishedLine(news),
-                        const SizedBox(height: 12),
-                      ],
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.schedule_rounded,
-                            size: 16,
-                            color: AppColors.textMuted,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            news.readMinutes == null
-                                ? 'Tap for the full story'
-                                : '${news.readMinutes} min read',
-                            style: GoogleFonts.inter(
-                              color: AppColors.textMuted,
-                              fontSize: 13,
+                child: mobile
+                    ? _MobileCardText(news: news, reasons: reasons)
+                    : Padding(
+                        padding: const EdgeInsets.fromLTRB(30, 6, 30, 24),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // "Why this story": makes personalization visible.
+                            if (reasons.isNotEmpty) ...[
+                              Text(
+                                'Because you follow ${reasons.join(' · ')}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.inter(
+                                  color: AppColors.mint,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                            ],
+                            Text(
+                              news.title,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.playfairDisplay(
+                                color: AppColors.textPrimary,
+                                fontSize: 28,
+                                fontWeight: FontWeight.w500,
+                                height: 1.3,
+                              ),
                             ),
-                          ),
-                          const Spacer(),
-                          FactCheckBadge(news),
-                          const SizedBox(width: 10),
-                          Text(
-                            news.source,
-                            style: GoogleFonts.inter(
-                              color: AppColors.textBody,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
+                            const SizedBox(height: 14),
+                            Text(
+                              news.summary,
+                              maxLines: reasons.isEmpty ? 4 : 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.sourceSerif4(
+                                color: AppColors.textBody,
+                                fontSize: 16.5,
+                                height: 1.6,
+                              ),
                             ),
-                          ),
-                        ],
+                            const Spacer(),
+                            if (news.hasAlsoPublished) ...[
+                              AlsoPublishedLine(news),
+                              const SizedBox(height: 12),
+                            ],
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.schedule_rounded,
+                                  size: 16,
+                                  color: AppColors.textMuted,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  news.readMinutes == null
+                                      ? 'Tap for the full story'
+                                      : '${news.readMinutes} min read',
+                                  style: GoogleFonts.inter(
+                                    color: AppColors.textMuted,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                const Spacer(),
+                                FactCheckBadge(news),
+                                const SizedBox(width: 10),
+                                Text(
+                                  news.source,
+                                  style: GoogleFonts.inter(
+                                    color: AppColors.textBody,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
-                    ],
-                  ),
-                ),
               ),
             ],
           ),
@@ -474,7 +542,9 @@ class _NewsSwipeCard extends StatelessWidget {
               child: ValueListenableBuilder<double>(
                 valueListenable: drag!,
                 builder: (context, dx, _) {
-                  final t = _WebFeedPageState._swipeThreshold;
+                  final t = mobile
+                      ? _WebFeedPageState._touchThreshold
+                      : _WebFeedPageState._swipeThreshold;
                   if (dx > 0) {
                     return _Stamp(
                       label: 'LIKE',
@@ -497,6 +567,99 @@ class _NewsSwipeCard extends StatelessWidget {
                 },
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The card's text in the mobile layout; the summary takes as many lines as
+/// the card has room for.
+class _MobileCardText extends StatelessWidget {
+  const _MobileCardText({required this.news, required this.reasons});
+
+  final Article news;
+  final List<String> reasons;
+
+  @override
+  Widget build(BuildContext context) {
+    final summaryStyle = GoogleFonts.sourceSerif4(
+      color: AppColors.textBody,
+      fontSize: 15.5,
+      height: 1.5,
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 4, 18, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (reasons.isNotEmpty) ...[
+            Text(
+              'Because you follow ${reasons.join(' · ')}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.inter(
+                color: AppColors.mint,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 6),
+          ],
+          Text(
+            news.title,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.playfairDisplay(
+              color: AppColors.textPrimary,
+              fontSize: 22,
+              fontWeight: FontWeight.w500,
+              height: 1.28,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, c) {
+                final line = MediaQuery.textScalerOf(context).scale(15.5) * 1.5;
+                final lines = c.maxHeight ~/ line;
+                if (lines < 1) return const SizedBox.shrink();
+                return Text(
+                  news.summary,
+                  maxLines: lines,
+                  overflow: TextOverflow.ellipsis,
+                  style: summaryStyle,
+                );
+              },
+            ),
+          ),
+          if (news.hasAlsoPublished) ...[
+            const SizedBox(height: 8),
+            AlsoPublishedLine(news),
+          ],
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  [
+                    news.source,
+                    if (news.readMinutes != null)
+                      '${news.readMinutes} min read',
+                  ].join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                    color: AppColors.textBody,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              FactCheckBadge(news),
+            ],
+          ),
         ],
       ),
     );
@@ -603,8 +766,9 @@ class _DeckHeader extends StatelessWidget {
     } else {
       count = '$left unread of $total';
     }
+    final mobile = isMobileLayout(context);
     return SizedBox(
-      width: _WebFeedPageState._cardWidth,
+      width: mobile ? double.infinity : _WebFeedPageState._cardWidth,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.baseline,
         textBaseline: TextBaseline.alphabetic,
@@ -613,7 +777,7 @@ class _DeckHeader extends StatelessWidget {
             category ?? 'All topics',
             style: GoogleFonts.playfairDisplay(
               color: AppColors.textPrimary,
-              fontSize: 24,
+              fontSize: mobile ? 18 : 24,
               fontWeight: FontWeight.w500,
             ),
           ),
@@ -633,7 +797,13 @@ class _DeckHeader extends StatelessWidget {
 }
 
 class _EndCard extends StatelessWidget {
-  const _EndCard({required this.category, required this.onRestart});
+  const _EndCard({
+    required this.size,
+    required this.category,
+    required this.onRestart,
+  });
+
+  final Size size;
 
   /// The open tab; `null` = all categories.
   final String? category;
@@ -643,9 +813,9 @@ class _EndCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: Container(
-        width: _WebFeedPageState._cardWidth,
-        height: _WebFeedPageState._cardHeight,
-        padding: const EdgeInsets.all(40),
+        width: size.width,
+        height: size.height,
+        padding: EdgeInsets.all(isPhoneLayout(context) ? 24 : 40),
         decoration: BoxDecoration(
           color: AppColors.surface,
           borderRadius: BorderRadius.circular(28),
@@ -658,9 +828,10 @@ class _EndCard extends StatelessWidget {
             const SizedBox(height: 20),
             Text(
               "You're all caught up!",
+              textAlign: TextAlign.center,
               style: GoogleFonts.playfairDisplay(
                 color: AppColors.textPrimary,
-                fontSize: 30,
+                fontSize: isPhoneLayout(context) ? 26 : 30,
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -711,6 +882,8 @@ class _ActionBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mobile = isMobileLayout(context);
+    final gap = mobile ? 36.0 : 56.0;
     return Opacity(
       opacity: enabled ? 1 : 0.4,
       child: IgnorePointer(
@@ -724,28 +897,28 @@ class _ActionBar extends StatelessWidget {
               label: 'Dislike',
               shortcut: '←',
               color: AppColors.dislike,
-              size: 64,
+              size: mobile ? 56 : 64,
               onTap: onDislike,
             ),
             if (onWai != null) ...[
-              const SizedBox(width: 56),
+              SizedBox(width: gap),
               _RoundAction(
                 icon: Icons.forum_outlined,
                 label: 'Send to WAI',
                 shortcut: '↑',
                 color: AppColors.accentLight,
-                size: 84,
+                size: mobile ? 64 : 84,
                 primary: true,
                 onTap: onWai!,
               ),
             ],
-            const SizedBox(width: 56),
+            SizedBox(width: gap),
             _RoundAction(
               icon: Icons.thumb_up_alt_outlined,
               label: 'Like',
               shortcut: '→',
               color: AppColors.like,
-              size: 64,
+              size: mobile ? 56 : 64,
               onTap: onLike,
             ),
           ],
@@ -803,7 +976,7 @@ class _RoundAction extends StatelessWidget {
                 child: Icon(icon, color: color, size: size * 0.4),
               ),
             ),
-            const SizedBox(height: 10),
+            SizedBox(height: isMobileLayout(context) ? 6 : 10),
             Text(
               label,
               style: GoogleFonts.inter(
@@ -901,21 +1074,23 @@ class _SidePanel extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 20),
-        PanelCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const OverlineLabel('Keyboard shortcuts'),
-              const SizedBox(height: 14),
-              const _Shortcut(keyLabel: '←', label: 'Dislike (hides it)'),
-              const _Shortcut(keyLabel: '→', label: 'Like'),
-              if (AppState.instance.isLive)
-                const _Shortcut(keyLabel: '↑', label: 'Send to WAI'),
-              const _Shortcut(keyLabel: 'Space', label: 'Story details'),
-            ],
+        if (!isMobileLayout(context)) ...[
+          const SizedBox(height: 20),
+          PanelCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const OverlineLabel('Keyboard shortcuts'),
+                const SizedBox(height: 14),
+                const _Shortcut(keyLabel: '←', label: 'Dislike (hides it)'),
+                const _Shortcut(keyLabel: '→', label: 'Like'),
+                if (AppState.instance.isLive)
+                  const _Shortcut(keyLabel: '↑', label: 'Send to WAI'),
+                const _Shortcut(keyLabel: 'Space', label: 'Story details'),
+              ],
+            ),
           ),
-        ),
+        ],
       ],
     );
   }

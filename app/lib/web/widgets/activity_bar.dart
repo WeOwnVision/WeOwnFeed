@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../state/app_state.dart';
 import '../../theme/app_colors.dart';
+import '../responsive.dart';
 
 /// Puts the [ActivityBar] above everything the app shows, dialogs included
 /// (`MaterialApp.builder`).
@@ -18,11 +19,12 @@ class ActivityBarHost extends StatelessWidget {
     return Stack(
       children: [
         child,
-        const Positioned(
-          top: 14,
+        Positioned(
+          // Mobile: below the top bar and a dialog's close button.
+          top: isMobileLayout(context) ? 66 : 14,
           left: 16,
           right: 16,
-          child: Center(child: ActivityBar()),
+          child: const Center(child: ActivityBar()),
         ),
       ],
     );

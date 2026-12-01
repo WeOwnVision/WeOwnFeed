@@ -8,6 +8,7 @@ import '../../theme/app_colors.dart';
 import '../../widgets/common.dart';
 import '../../widgets/smooth_scroll.dart';
 import '../../widgets/state_views.dart';
+import '../responsive.dart';
 import '../widgets/article_dialog.dart';
 import '../widgets/web_ui.dart';
 
@@ -78,7 +79,10 @@ class _WebResearchPageState extends State<WebResearchPage> {
           }
           return SingleChildScrollView(
             controller: _scroll,
-            padding: const EdgeInsets.fromLTRB(40, 32, 40, 56),
+            padding: pagePadding(
+              context,
+              const EdgeInsets.fromLTRB(40, 32, 40, 56),
+            ),
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 1100),
@@ -139,6 +143,91 @@ class _ResearchCard extends StatelessWidget {
             'Not finished · open the story to try again',
           );
 
+    final phone = isPhoneLayout(context);
+    final text = Padding(
+      padding: phone
+          ? const EdgeInsets.all(16)
+          : const EdgeInsets.fromLTRB(22, 18, 22, 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              if (running)
+                const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppColors.accentLight,
+                  ),
+                )
+              else
+                Icon(icon, size: 16, color: color),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  status,
+                  style: GoogleFonts.inter(
+                    color: color,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (!phone)
+                Text(
+                  sourceLine(article),
+                  style: GoogleFonts.inter(
+                    color: AppColors.textMuted,
+                    fontSize: 12,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            article.title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.playfairDisplay(
+              color: AppColors.textPrimary,
+              fontSize: phone ? 18 : 20,
+              fontWeight: FontWeight.w600,
+              height: 1.35,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            report != null
+                ? _preview(report.report!)
+                : running
+                ? 'Tavily is reading sources and writing a cited '
+                      'report. A notification comes when it is '
+                      'ready.'
+                : article.summary,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.sourceSerif4(
+              color: AppColors.textBody,
+              fontSize: 14.5,
+              height: 1.5,
+            ),
+          ),
+          if (phone) ...[
+            const SizedBox(height: 10),
+            Text(
+              sourceLine(article),
+              style: GoogleFonts.inter(
+                color: AppColors.textMuted,
+                fontSize: 12,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+
     return Hoverable(
       onTap: () => showArticleDialog(context, article),
       builder: (context, hovered) => AnimatedContainer(
@@ -151,86 +240,24 @@ class _ResearchCard extends StatelessWidget {
           ),
         ),
         clipBehavior: Clip.antiAlias,
-        child: IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(width: 240, child: NewsImage(article.image)),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          if (running)
-                            const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: AppColors.accentLight,
-                              ),
-                            )
-                          else
-                            Icon(icon, size: 16, color: color),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              status,
-                              style: GoogleFonts.inter(
-                                color: color,
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          Text(
-                            sourceLine(article),
-                            style: GoogleFonts.inter(
-                              color: AppColors.textMuted,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        article.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.playfairDisplay(
-                          color: AppColors.textPrimary,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w600,
-                          height: 1.35,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        report != null
-                            ? _preview(report.report!)
-                            : running
-                            ? 'Tavily is reading sources and writing a cited '
-                                  'report. A notification comes when it is '
-                                  'ready.'
-                            : article.summary,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.sourceSerif4(
-                          color: AppColors.textBody,
-                          fontSize: 14.5,
-                          height: 1.5,
-                        ),
-                      ),
-                    ],
-                  ),
+        // Phone: the image on top.
+        child: phone
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(height: 160, child: NewsImage(article.image)),
+                  text,
+                ],
+              )
+            : IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(width: 240, child: NewsImage(article.image)),
+                    Expanded(child: text),
+                  ],
                 ),
               ),
-            ],
-          ),
-        ),
       ),
     );
   }

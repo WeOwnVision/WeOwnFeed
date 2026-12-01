@@ -7,6 +7,7 @@ import '../theme/app_colors.dart';
 import '../widgets/common.dart';
 import '../widgets/state_views.dart';
 import 'pages/web_onboarding_page.dart';
+import 'responsive.dart';
 import 'web_shell.dart';
 import 'widgets/web_ui.dart';
 
@@ -124,6 +125,8 @@ class _LoginScreenState extends State<_LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
+    final mobile = isMobileLayout(context);
+    final phone = isPhoneLayout(context);
     final error = state.sessionError;
     final offline =
         error != null &&
@@ -138,11 +141,13 @@ class _LoginScreenState extends State<_LoginScreen> {
       backgroundColor: AppColors.background,
       body: Center(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
+          padding: EdgeInsets.all(phone ? 16 : 24),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 440),
             child: PanelCard(
-              padding: const EdgeInsets.fromLTRB(36, 40, 36, 36),
+              padding: phone
+                  ? const EdgeInsets.fromLTRB(22, 28, 22, 24)
+                  : const EdgeInsets.fromLTRB(36, 40, 36, 36),
               child: AutofillGroup(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -179,7 +184,8 @@ class _LoginScreenState extends State<_LoginScreen> {
                     const SizedBox(height: 24),
                     TextField(
                       controller: _username,
-                      autofocus: _username.text.isEmpty,
+                      // On mobile it would open the keyboard at once.
+                      autofocus: !mobile && _username.text.isEmpty,
                       enabled: !state.loggingIn,
                       autofillHints: const [AutofillHints.username],
                       textInputAction: TextInputAction.next,
@@ -194,7 +200,7 @@ class _LoginScreenState extends State<_LoginScreen> {
                     const SizedBox(height: 12),
                     TextField(
                       controller: _password,
-                      autofocus: _username.text.isNotEmpty,
+                      autofocus: !mobile && _username.text.isNotEmpty,
                       enabled: !state.loggingIn,
                       obscureText: !_showPassword,
                       autofillHints: const [AutofillHints.password],
