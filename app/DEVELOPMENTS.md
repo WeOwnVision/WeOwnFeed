@@ -257,3 +257,8 @@ check → ~8 MB raw / ~2.5 MB gzip for ~1,500 stories.
 - **Desktop is unchanged:** the mobile layout needs an Android or iOS browser (`defaultTargetPlatform`) narrower than 1200 px, so a narrow desktop window keeps the desktop layout. Release builds before and after were driven through the same 31 screens at 1440×900 (offline): pixel-identical except a blinking text cursor and the terminal's pulsing dot.
 - **Result:** `flutter analyze` clean, `flutter test` **144 / 144** (25 new: 320×568, 390×844, 844×390 and 820×1180 with real fonts, any overflow fails). Checked in Chrome with Android and iPhone emulation, by touch.
 - **Conditions / deviations:** not deployed and not committed. Not tried on a real phone. `WebSitesPage` now loads after its first frame (a debug-mode assertion fired when switching to it).
+
+### 2026-12-01 — Discover: lazy story list
+- **What:** `web_discover_page.dart` drew the whole feed at once (every card and image, hundreds of stories live). The page is now slivers: only rows near the screen are built. The default list shows 24 stories and "Load more" adds 24 (fetching the next page when needed). The page rebuilds only when the feed or its load state changes, and trending topics are counted only then.
+- **Result:** `flutter analyze` clean, `flutter test` **145 / 145** (new: 300 stories build under 16 cards; the mobile story test now scrolls to its card).
+- **Conditions / deviations:** not deployed and not committed. Not profiled in a browser. Images without CORS headers still use `<img>` elements.

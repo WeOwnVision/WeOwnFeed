@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -27,6 +28,15 @@ class _WebDiscoverPageState extends State<WebDiscoverPage> {
   Timer? _debounce;
   final _scroll = SmoothScrollController();
 
+  /// Stories the default list shows; "Load more" adds another step.
+  static const _step = 24;
+  int _shown = _step;
+
+  // What this page shows of the app state; other changes do not rebuild it.
+  List<Article> _feed = const [];
+  List<(String, int)> _topics = const [];
+  late int _stateSignature;
+
   // Arama
   int _searchSeq = 0;
   GroupedSearch? _results;
@@ -44,16 +54,52 @@ class _WebDiscoverPageState extends State<WebDiscoverPage> {
   @override
   void initState() {
     super.initState();
+    _stateSignature = _signature();
+    _readFeed();
+    _state.addListener(_onStateChanged);
     _state.ensureFeed();
     if (_query.length >= ApiService.minSearchLength) _runSearch();
   }
 
   @override
   void dispose() {
+    _state.removeListener(_onStateChanged);
     _debounce?.cancel();
     _search.dispose();
     _scroll.dispose();
     super.dispose();
+  }
+
+  int _signature() => Object.hash(
+    Object.hashAll(_state.feed),
+    _state.feedError,
+    _state.feedHasMore,
+    _state.feedLoading,
+    _state.feedIsFallback,
+    _state.isLive,
+  );
+
+  void _readFeed() {
+    _feed = List.of(_state.feed);
+    _topics = _SidePanel.topicsOf(_feed);
+  }
+
+  /// [AppState] notifies for everything (saves, scans, notifications); only a
+  /// change this page shows rebuilds it. The cards listen on their own for
+  /// bookmarks and Fact Check badges.
+  void _onStateChanged() {
+    final signature = _signature();
+    if (signature == _stateSignature) return;
+    _stateSignature = signature;
+    setState(() {
+      _readFeed();
+      if (_feed.isEmpty) _shown = _step;
+    });
+  }
+
+  void _loadMore() {
+    setState(() => _shown += _step);
+    if (_shown > _feed.length) _state.loadMoreFeed();
   }
 
   void _onQueryChanged(String value) {
@@ -68,6 +114,7 @@ class _WebDiscoverPageState extends State<WebDiscoverPage> {
       });
       return;
     }
+    setState(() {});
     _debounce = Timer(const Duration(milliseconds: 600), _runSearch);
   }
 
@@ -147,52 +194,69 @@ class _WebDiscoverPageState extends State<WebDiscoverPage> {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: _state,
-      builder: (context, _) => SingleChildScrollView(
-        controller: _scroll,
-        padding: pagePadding(
+    return LayoutBuilder(
+      builder: (context, c) {
+        final page = pagePadding(
           context,
           const EdgeInsets.fromLTRB(40, 32, 40, 56),
+        );
+        // Centred, at most 1320 wide.
+        final extra = math.max(0.0, c.maxWidth - page.horizontal - 1320) / 2;
+        return CustomScrollView(
+          controller: _scroll,
+          slivers: [
+            SliverPadding(
+              padding: page + EdgeInsets.symmetric(horizontal: extra),
+              sliver: isMobileLayout(context) ? _mobileBody() : _desktopBody(),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _desktopBody() {
+    return SliverCrossAxisGroup(
+      slivers: [
+        SliverMainAxisGroup(
+          slivers: [
+            SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildSearchBar(),
+                  const SizedBox(height: 26),
+                  _buildTags(),
+                  const SizedBox(height: 34),
+                ],
+              ),
+            ),
+            ..._buildResults(),
+          ],
         ),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1320),
-            child: isMobileLayout(context)
-                ? _mobileBody()
-                : Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _buildSearchBar(),
-                            const SizedBox(height: 26),
-                            _buildTags(),
-                            const SizedBox(height: 34),
-                            ..._buildResults(),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 32),
-                      SizedBox(
-                        width: 340,
-                        child: _SidePanel(state: _state, onTopic: _searchFor),
-                      ),
-                    ],
-                  ),
+        SliverConstrainedCrossAxis(
+          maxExtent: 340 + 32,
+          sliver: SliverPadding(
+            padding: const EdgeInsets.only(left: 32),
+            sliver: SliverToBoxAdapter(
+              child: _SidePanel(
+                state: _state,
+                top: _feed.firstOrNull,
+                topics: _topics,
+                onTopic: _searchFor,
+              ),
+            ),
           ),
         ),
-      ),
+      ],
     );
   }
 
   /// Mobile: one column; the trending topics are chips above the stories.
   Widget _mobileBody() {
     final searching = _query.length >= ApiService.minSearchLength;
-    final topics = _SidePanel.topicsOf(_state);
-    return Column(
+    final topics = _topics;
+    final header = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildSearchBar(),
@@ -215,11 +279,17 @@ class _WebDiscoverPageState extends State<WebDiscoverPage> {
           ),
         ],
         const SizedBox(height: 24),
+      ],
+    );
+    return SliverMainAxisGroup(
+      slivers: [
+        SliverToBoxAdapter(child: header),
         ..._buildResults(),
       ],
     );
   }
 
+  /// The results as slivers: [_Grid] builds only the cards near the screen.
   List<Widget> _buildResults() {
     final ranked = Row(
       mainAxisSize: MainAxisSize.min,
@@ -240,36 +310,43 @@ class _WebDiscoverPageState extends State<WebDiscoverPage> {
     // 1) Arama
     if (_query.length >= ApiService.minSearchLength) {
       if (_searchError != null) {
-        return [ErrorView(error: _searchError!, onRetry: _runSearch)];
+        return [_box(ErrorView(error: _searchError!, onRetry: _runSearch))];
       }
       if (_searching || _results == null) {
-        return const [
-          LoadingView(
-            message: 'Searching…',
-            hint:
-                'The first search after the server starts can take up to '
-                'a minute.',
+        return [
+          _box(
+            const LoadingView(
+              message: 'Searching…',
+              hint:
+                  'The first search after the server starts can take up to '
+                  'a minute.',
+            ),
           ),
         ];
       }
       final direct = _results!.direct.where((h) => _matchesTag(h.article));
       final explore = _results!.explore.where((h) => _matchesTag(h.article));
-      if (direct.isEmpty && explore.isEmpty) return [_empty()];
+      if (direct.isEmpty && explore.isEmpty) return [_box(_empty())];
       return [
         if (direct.isNotEmpty) ...[
-          SectionTitle('Top matches', trailing: ranked),
-          const SizedBox(height: 20),
+          _box(SectionTitle('Top matches', trailing: ranked)),
+          _gap(20),
           _Grid(hits: direct.toList()),
         ],
         if (explore.isNotEmpty) ...[
-          if (direct.isNotEmpty) const SizedBox(height: 40),
-          const SectionTitle('You might also explore'),
-          const SizedBox(height: 8),
-          Text(
-            'Related stories from adjacent topics.',
-            style: GoogleFonts.inter(color: AppColors.textMuted, fontSize: 13),
+          if (direct.isNotEmpty) _gap(40),
+          _box(const SectionTitle('You might also explore')),
+          _gap(8),
+          _box(
+            Text(
+              'Related stories from adjacent topics.',
+              style: GoogleFonts.inter(
+                color: AppColors.textMuted,
+                fontSize: 13,
+              ),
+            ),
           ),
-          const SizedBox(height: 20),
+          _gap(20),
           _Grid(hits: explore.toList()),
         ],
       ];
@@ -278,47 +355,56 @@ class _WebDiscoverPageState extends State<WebDiscoverPage> {
     // 2) Kategori
     if (_tag != null) {
       if (_tagError != null) {
-        return [ErrorView(error: _tagError!, onRetry: () => _selectTag(_tag))];
+        return [
+          _box(ErrorView(error: _tagError!, onRetry: () => _selectTag(_tag))),
+        ];
       }
       if (_tagLoading || _tagArticles == null) {
-        return const [LoadingView(message: 'Loading stories…')];
+        return [_box(const LoadingView(message: 'Loading stories…'))];
       }
-      if (_tagArticles!.isEmpty) return [_empty()];
+      if (_tagArticles!.isEmpty) return [_box(_empty())];
       return [
-        SectionTitle(_tag!, trailing: _count(_tagArticles!.length)),
-        const SizedBox(height: 20),
+        _box(SectionTitle(_tag!, trailing: _count(_tagArticles!.length))),
+        _gap(20),
         _Grid(articles: _tagArticles!),
       ];
     }
 
     // 3) Default: the newest stories
-    final feed = _state.feed;
+    final feed = _feed;
     if (feed.isEmpty && _state.feedError != null) {
       return [
-        ErrorView(error: _state.feedError!, onRetry: _state.loadMoreFeed),
+        _box(ErrorView(error: _state.feedError!, onRetry: _state.loadMoreFeed)),
       ];
     }
     if (feed.isEmpty) {
-      return const [LoadingView(message: 'Loading stories…')];
+      return [_box(const LoadingView(message: 'Loading stories…'))];
     }
+    final allShown = _shown >= feed.length;
     return [
-      SectionTitle('Latest', trailing: _count(feed.length)),
-      const SizedBox(height: 20),
-      _Grid(articles: feed),
-      if (_state.feedHasMore) ...[
-        const SizedBox(height: 24),
-        Center(
-          child: _state.feedLoading
-              ? const LoadingView(padding: 8)
-              : WebButton(
-                  label: 'Load more',
-                  primary: false,
-                  onTap: _state.loadMoreFeed,
-                ),
+      _box(SectionTitle('Latest', trailing: _count(feed.length))),
+      _gap(20),
+      _Grid(articles: feed.take(_shown).toList()),
+      if (!allShown || _state.feedHasMore) ...[
+        _gap(24),
+        _box(
+          Center(
+            child: allShown && _state.feedLoading
+                ? const LoadingView(padding: 8)
+                : WebButton(
+                    label: 'Load more',
+                    primary: false,
+                    onTap: _loadMore,
+                  ),
+          ),
         ),
       ],
     ];
   }
+
+  Widget _box(Widget child) => SliverToBoxAdapter(child: child);
+
+  Widget _gap(double height) => _box(SizedBox(height: height));
 
   Widget _count(int n) => Text(
     '$n ${n == 1 ? 'story' : 'stories'}',
@@ -422,8 +508,10 @@ class _WebDiscoverPageState extends State<WebDiscoverPage> {
   }
 }
 
+/// Story cards as a sliver that builds only the rows near the screen.
 class _Grid extends StatelessWidget {
-  const _Grid({this.articles, this.hits});
+  const _Grid({this.articles, this.hits})
+    : assert((articles == null) != (hits == null));
 
   final List<Article>? articles;
   final List<SearchHit>? hits;
@@ -431,28 +519,41 @@ class _Grid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const gap = 20.0;
-    return LayoutBuilder(
+    return SliverLayoutBuilder(
       builder: (context, c) {
-        final columns = c.maxWidth >= 900
+        final columns = c.crossAxisExtent >= 900
             ? 3
             : isPhoneLayout(context)
             ? 1
             : 2;
-        final w = (c.maxWidth - gap * (columns - 1)) / columns;
-        final cards = <Widget>[
-          if (articles != null)
-            for (final a in articles!) NewsGridCard(a),
-          if (hits != null)
-            for (final h in hits!) _HitCard(hit: h),
-        ];
-        return Wrap(
-          spacing: gap,
-          runSpacing: gap,
-          children: [for (final card in cards) SizedBox(width: w, child: card)],
+        final count = articles?.length ?? hits!.length;
+        final rows = (count / columns).ceil();
+        // Rows, not a SliverGrid: card heights differ ("Also published by").
+        return SliverList.builder(
+          itemCount: rows,
+          itemBuilder: (context, row) => Padding(
+            padding: EdgeInsets.only(bottom: row == rows - 1 ? 0 : gap),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = 0; i < columns; i++) ...[
+                  if (i > 0) const SizedBox(width: gap),
+                  Expanded(
+                    child: row * columns + i < count
+                        ? _card(row * columns + i)
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              ],
+            ),
+          ),
         );
       },
     );
   }
+
+  Widget _card(int i) =>
+      articles != null ? NewsGridCard(articles![i]) : _HitCard(hit: hits![i]);
 }
 
 /// Search result card: relevance score and (for explore results) the angle.
@@ -525,15 +626,22 @@ class _HitCard extends StatelessWidget {
 }
 
 class _SidePanel extends StatelessWidget {
-  const _SidePanel({required this.state, required this.onTopic});
+  const _SidePanel({
+    required this.state,
+    required this.top,
+    required this.topics,
+    required this.onTopic,
+  });
 
   final AppState state;
+  final Article? top;
+  final List<(String, int)> topics;
   final ValueChanged<String> onTopic;
 
   /// The most frequent subtopic tags in the feed.
-  static List<(String, int)> topicsOf(AppState state) {
+  static List<(String, int)> topicsOf(List<Article> feed) {
     final counts = <String, int>{};
-    for (final a in state.feed) {
+    for (final a in feed) {
       for (final t in a.microTags) {
         counts[t] = (counts[t] ?? 0) + 1;
       }
@@ -555,8 +663,7 @@ class _SidePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final top = state.feed.isEmpty ? null : state.feed.first;
-    final topics = topicsOf(state);
+    final top = this.top;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

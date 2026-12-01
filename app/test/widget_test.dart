@@ -12,6 +12,7 @@ import 'package:weownfeed/models/api_models.dart';
 import 'package:weownfeed/screens/home_page.dart';
 import 'package:weownfeed/services/api_service.dart';
 import 'package:weownfeed/state/app_state.dart';
+import 'package:weownfeed/web/pages/web_discover_page.dart';
 import 'package:weownfeed/web/mobile_shell.dart';
 import 'package:weownfeed/web/web_gate.dart';
 import 'package:weownfeed/web/web_shell.dart';
@@ -342,6 +343,14 @@ void _useServer(MockClient client) {
     api: ApiService(baseUrl: 'https://api.test', client: client),
   );
 }
+
+/// Discover's page scroll (its search field has a horizontal one).
+final _discoverScroll = find.descendant(
+  of: find.byType(WebDiscoverPage),
+  matching: find.byWidgetPredicate(
+    (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+  ),
+);
 
 void main() {
   setUpAll(() => GoogleFonts.config.allowRuntimeFetching = false);
@@ -1077,6 +1086,34 @@ void main() {
     expect(find.textContaining('2 independent origins'), findsOneWidget);
   });
 
+  testWidgets('Discover builds only the cards near the screen', (tester) async {
+    await _prime(tester);
+    final state = AppState.instance;
+    state.feed
+      ..clear()
+      ..addAll([for (var i = 0; i < 300; i++) Article.fromJson(_article(i))]);
+    state.feedHasMore = false;
+    state.goTo(AppState.navDiscover);
+    await _pumpAt(tester, const WebShell(), const Size(1440, 900));
+    expect(find.text('300 stories'), findsWidgets);
+    expect(find.byType(NewsGridCard), findsAtLeastNWidgets(2));
+    expect(tester.widgetList(find.byType(NewsGridCard)).length, lessThan(13));
+
+    // 24 stories, then "Load more" adds 24.
+    expect(find.text('Story number 24 about chips'), findsNothing);
+    await tester.scrollUntilVisible(
+      find.text('Load more'),
+      400,
+      scrollable: _discoverScroll,
+    );
+    await _settle(tester);
+    expect(find.text('Story number 23 about chips'), findsOneWidget);
+    await tester.tap(find.text('Load more'));
+    await _settle(tester);
+    expect(find.text('Story number 24 about chips'), findsOneWidget);
+    expect(tester.widgetList(find.byType(NewsGridCard)).length, lessThan(16));
+  });
+
   group('mobile layout', () {
     setUpAll(_loadFonts);
 
@@ -1118,8 +1155,10 @@ void main() {
         await signIn(tester);
         state.goTo(AppState.navDiscover);
         await _settle(tester);
-        final card = find.text('Story number 0 about chips').first;
-        await tester.ensureVisible(card);
+        // Discover builds cards as they come near the screen.
+        final card = find.text('Story number 0 about chips');
+        await tester.scrollUntilVisible(card, 100, scrollable: _discoverScroll);
+        await _settle(tester);
         await tester.tap(card);
         await _settle(tester);
         expect(find.text('Full text of the story.'), findsOneWidget);
